@@ -83,7 +83,7 @@ class VmotoSensor(VmotoEntity, SensorEntity):
 
     @property
     def native_value(self):
-        return self.coordinator.data.get(self._key, DEFAULT_STRING)
+        return self.coordinator.data.get(self._key)
 
     @property
     def native_unit_of_measurement(self):

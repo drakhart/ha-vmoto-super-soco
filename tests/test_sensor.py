@@ -168,3 +168,9 @@ def test_vin_sensor_no_unit_or_device_class():
     sensor = _make_sensor({DATA_VIN: "LYSTCM123M1234567"}, DATA_VIN)
     assert sensor.native_unit_of_measurement is None
     assert sensor.device_class is None
+
+
+def test_native_value_returns_none_when_key_missing():
+    """native_value returns None (not an empty string) when the key is absent from coordinator.data."""
+    sensor = _make_sensor({}, DATA_BATTERY, device_class=SensorDeviceClass.BATTERY)
+    assert sensor.native_value is None
