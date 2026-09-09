@@ -686,6 +686,9 @@ class VmotoDataUpdateCoordinator(DataUpdateCoordinator):
                     "Authentication expired or revoked, please reauthenticate"
                 )
                 raise ConfigEntryAuthFailed from error
+
+            _LOGGER.exception(error)
+            raise UpdateFailed from error
         except Exception as error:
             _LOGGER.exception(error)
             raise UpdateFailed from error

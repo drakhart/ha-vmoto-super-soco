@@ -749,6 +749,28 @@ async def test_coordinator_raises_auth_failed_on_client_400(
 
 
 @pytest.mark.asyncio
+async def test_get_user_data_raises_update_failed_on_non_auth_client_error(
+    hass, make_client_response_error
+):
+    """_get_user_data should raise UpdateFailed (not return an empty dict) on non-auth ClientResponseError."""
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+
+    bad_client = create_autospec(VmotoAPI, instance=True)
+    bad_client.get_user = AsyncMock(side_effect=make_client_response_error(status=500))
+
+    coord = VmotoDataUpdateCoordinator(
+        hass,
+        entry,
+        bad_client,
+        osm_errors,
+        otd_errors,
+    )
+
+    with pytest.raises(UpdateFailed):
+        await coord._get_user_data()
+
+
+@pytest.mark.asyncio
 async def test_coordinator_raises_update_failed_on_generic_exception(hass):
     """Coordinator should raise UpdateFailed on generic exceptions."""
     entry = MockConfigEntry(domain=DOMAIN, data={})
