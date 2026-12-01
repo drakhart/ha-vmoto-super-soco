@@ -670,10 +670,19 @@ class VmotoDataUpdateCoordinator(DataUpdateCoordinator):
                 DATA_SIGNAL_STRENGTH: calculate_percentage(
                     device_data.get(DATA_SIGNAL_STRENGTH), SIGNAL_MAX_STRENGTH
                 ),
-                DATA_SPEED: float(device_data.get(DATA_SPEED)),
-                DATA_TRIP_DISTANCE: round(
-                    float(device_data.get(DATA_TRIP_DISTANCE)),
-                    DISTANCE_ROUNDING_DECIMALS,
+                # Speed and trip distance are not provided by the Vmoto 2.0 API
+                DATA_SPEED: (
+                    float(device_data.get(DATA_SPEED))
+                    if device_data.get(DATA_SPEED) is not None
+                    else None
+                ),
+                DATA_TRIP_DISTANCE: (
+                    round(
+                        float(device_data.get(DATA_TRIP_DISTANCE)),
+                        DISTANCE_ROUNDING_DECIMALS,
+                    )
+                    if device_data.get(DATA_TRIP_DISTANCE) is not None
+                    else None
                 ),
                 DATA_VEHICLE_IMAGE_URL: user_data.get(DATA_USER_BIND_DEVICE).get(
                     DATA_VEHICLE_IMAGE_URL
