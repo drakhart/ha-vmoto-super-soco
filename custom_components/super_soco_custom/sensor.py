@@ -85,12 +85,21 @@ class VmotoSensor(VmotoEntity, SensorEntity):
     def native_value(self):
         value = self.coordinator.data.get(self._key)
 
-        # Home Assistant rejects the literal string "unknown" for numeric sensors;
-        # None is the supported way to report an unknown state.
-        if value == STATE_UNKNOWN:
+        # The coordinator uses the "unknown" string as a placeholder. Home Assistant
+        # rejects it for numeric and timestamp sensors, where None is the supported
+        # way to report an unknown state. Plain text sensors keep the value as is.
+        if value == STATE_UNKNOWN and self._expects_typed_value:
             return None
 
         return value
+
+    @property
+    def _expects_typed_value(self):
+        return (
+            self._device_class is not None
+            or self._state_class is not None
+            or self._unit is not None
+        )
 
     @property
     def native_unit_of_measurement(self):
