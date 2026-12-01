@@ -1,7 +1,7 @@
 import logging
 
 from homeassistant.components.sensor import SensorEntity
-from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 
 from .const import (
     DEFAULT_STRING,
@@ -83,7 +83,14 @@ class VmotoSensor(VmotoEntity, SensorEntity):
 
     @property
     def native_value(self):
-        return self.coordinator.data.get(self._key)
+        value = self.coordinator.data.get(self._key)
+
+        # Home Assistant rejects the literal string "unknown" for numeric sensors;
+        # None is the supported way to report an unknown state.
+        if value == STATE_UNKNOWN:
+            return None
+
+        return value
 
     @property
     def native_unit_of_measurement(self):
