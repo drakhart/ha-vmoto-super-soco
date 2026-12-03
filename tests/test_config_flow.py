@@ -34,9 +34,9 @@ from custom_components.super_soco_custom.const import (
     NAME,
     OPT_EMAIL,
     OPT_ENABLE_ALTITUDE_ENTITY,
-    OPT_ENABLE_LAST_TRIP_ENTITIES,
     OPT_ENABLE_LAST_WARNING_ENTITY,
     OPT_ENABLE_REVERSE_GEOCODING_ENTITY,
+    OPT_ENABLE_TODAY_STATISTICS_ENTITIES,
     OPT_UPDATE_INTERVAL,
 )
 from custom_components.super_soco_custom.errors import (
@@ -169,9 +169,9 @@ async def test_options_flow(hass):
         OPT_UPDATE_INTERVAL: 5,
         OPT_EMAIL: "",
         OPT_ENABLE_ALTITUDE_ENTITY: True,
-        OPT_ENABLE_LAST_TRIP_ENTITIES: True,
         OPT_ENABLE_LAST_WARNING_ENTITY: True,
         OPT_ENABLE_REVERSE_GEOCODING_ENTITY: False,
+        OPT_ENABLE_TODAY_STATISTICS_ENTITIES: True,
     }
 
 
@@ -255,10 +255,8 @@ async def test_config_flow_bind_device_step_success(
     """Config flow shows bind_device step when no device is bound, creates entry on success."""
     with (
         patch(
-            "custom_components.super_soco_custom.vmoto_api.VmotoAPI.get_user",
-            new=AsyncMock(
-                return_value={"data": {"user": {"userId": 1}, "device": None}}
-            ),
+            "custom_components.super_soco_custom.vmoto_api.VmotoAPI.get_bind_list",
+            new=AsyncMock(return_value={"data": []}),
         ),
         patch(
             "custom_components.super_soco_custom.vmoto_api.VmotoAPI.bind_device",
@@ -310,13 +308,11 @@ async def test_config_flow_bind_device_step_error(
     make_client_response_error,
 ):
     """Config flow bind_device step shows bind_failed on 400, unknown on other errors."""
-    get_user_mock = AsyncMock(
-        return_value={"data": {"user": {"userId": 1}, "device": None}}
-    )
+    get_bind_list_mock = AsyncMock(return_value={"data": []})
     with (
         patch(
-            "custom_components.super_soco_custom.vmoto_api.VmotoAPI.get_user",
-            new=get_user_mock,
+            "custom_components.super_soco_custom.vmoto_api.VmotoAPI.get_bind_list",
+            new=get_bind_list_mock,
         ),
         patch(
             "custom_components.super_soco_custom.vmoto_api.VmotoAPI.bind_device",

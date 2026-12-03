@@ -1,21 +1,38 @@
 import hashlib
+import logging
 
 import aiohttp
 from asyncio import timeout
 
 __title__ = "vmoto_api"
-__version__ = "0.0.1"
+__version__ = "0.0.2"
 __author__ = "@Drakhart"
 __license__ = "MIT"
 
-BASE_URL = "https://app.vmotosoco-service.com/app/v1"
-EMAIL_PHONE_PREFIX = "86"
-JWT_PREFIX = "Quanjun "
+_LOGGER = logging.getLogger(__name__)
+
+APP_VERSION = "2.0.0"
+BASE_URL = "https://vmapp.supersoco.com/app/v1"
+EMAIL_PHONE_PREFIX = "1"
 LANGUAGE = "en"
-TEMPTOKEN_SALT = "QJ"
+STATUS_TOKEN_INVALID = 2004
+TEMPTOKEN_SALT = "VMOTO2026"
 TIMEOUT = 30
 TIMEZONE = "0"
 TIMEZONE_NAME = "GMT"
+TOKEN_KEY = "token"
+USER_AGENT = "Dart/3.13 (dart:io)"
+
+
+def _status_code(value) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 500
+
+
+class ClientAuthError(aiohttp.ClientError):
+    """The API rejected the token: the user has to log in again."""
 
 
 class VmotoAPI:
@@ -36,35 +53,58 @@ class VmotoAPI:
         self._phone_prefix = phone_prefix
         self._phone_number = phone_number
         self._email = email
-        self._token: str | None = token
+        self._token: str | None = str(token).strip() if token else None
 
     async def _api_wrapper(self, url: str, headers: dict, data: dict) -> dict:
         async with timeout(TIMEOUT):
             res = await self._session.post(url, headers=headers, json=data)
             res.raise_for_status()
-            res_json = await res.json()
+            res_json = await res.json(content_type=None)
 
             if res_json.get("status") not in ("200", 200):
-                res.status = int(res_json.get("status", 500))
+                _LOGGER.debug(
+                    "Vmoto %s returned status %s: %s",
+                    url,
+                    res_json.get("status"),
+                    res_json.get("message"),
+                )
+                status = _status_code(res_json.get("status"))
+                if status == STATUS_TOKEN_INVALID:
+                    raise ClientAuthError(res_json.get("message"))
+
+                res.status = status
                 res.raise_for_status()
 
             return res_json
 
     def _extract_token(self, res: dict) -> str:
-        return str(res.get("data", "")).replace(JWT_PREFIX, "")
+        data = res.get("data")
+        token = ""
+
+        if isinstance(data, dict) and data.get(TOKEN_KEY):
+            token = str(data[TOKEN_KEY]).strip()
+
+        if not token:
+            raise ValueError("No token found in the Vmoto login response")
+
+        self._token = token
+
+        return token
 
     def _get_headers(self, authz: bool) -> dict:
         headers = {
-            "content-type": "application/json; charset=utf-8",
+            "content-type": "application/json",
             "language": LANGUAGE,
             "timezone": TIMEZONE,
             "timezonename": TIMEZONE_NAME,
+            "user-agent": USER_AGENT,
+            "version": APP_VERSION,
         }
 
         if authz:
             token = self.get_token()
             if token is not None:
-                headers["authorization"] = f"{JWT_PREFIX}{token}"
+                headers["authorization"] = token
         else:
             headers["temptoken"] = self._get_temp_token()
 
@@ -89,6 +129,12 @@ class VmotoAPI:
 
         return await self._api_wrapper(url, headers, data)
 
+    async def get_bind_list(self) -> dict:
+        url = f"{BASE_URL}/userBind/bindList"
+        headers = self._get_headers(True)
+
+        return await self._api_wrapper(url, headers, {})
+
     async def email_login(self, login_code: str) -> dict:
         url = f"{BASE_URL}/index/emailLoginByCode"
         headers = self._get_headers(False)
@@ -99,7 +145,7 @@ class VmotoAPI:
         }
 
         res = await self._api_wrapper(url=url, headers=headers, data=data)
-        self._token = self._extract_token(res)
+        self._extract_token(res)
 
         return res
 
@@ -119,10 +165,10 @@ class VmotoAPI:
         return await self.get_phone_login_code()
 
     async def get_phone_login_code(self) -> dict:
-        url = f"{BASE_URL}/index/sendLogin4Code"
+        url = f"{BASE_URL}/index/sendLoginCode"
         headers = self._get_headers(False)
         data = {
-            "phoneCode": self._phone_prefix,
+            "phoneCode": str(self._phone_prefix),
             "phone": self._phone_number,
         }
 
@@ -131,19 +177,17 @@ class VmotoAPI:
     def get_token(self) -> str | None:
         return self._token
 
-    async def get_tracking_history_list(
-        self, user_id: int, device_no: str, page_num: int = 1, page_size: int = 20
-    ) -> dict:
-        url = f"{BASE_URL}/runTrail/list"
+    async def get_run_day_statistics(self) -> dict:
+        url = f"{BASE_URL}/runStatistics/userRunDayStatistics"
         headers = self._get_headers(True)
-        data = {
-            "userId": user_id,
-            "deviceNo": device_no,
-            "pageNum": page_num,
-            "pageSize": page_size,
-        }
 
-        return await self._api_wrapper(url, headers, data)
+        return await self._api_wrapper(url, headers, {})
+
+    async def get_device(self) -> dict:
+        url = f"{BASE_URL}/user/indexRealTime"
+        headers = self._get_headers(True)
+
+        return await self._api_wrapper(url, headers, {})
 
     async def get_user(self) -> dict:
         url = f"{BASE_URL}/user/newindex"
@@ -173,13 +217,13 @@ class VmotoAPI:
         url = f"{BASE_URL}/index/loginByCode"
         headers = self._get_headers(False)
         data = {
-            "phoneCode": self._phone_prefix,
+            "phoneCode": str(self._phone_prefix),
             "userAccount": self._phone_number,
             "loginCode": login_code,
         }
 
         res = await self._api_wrapper(url=url, headers=headers, data=data)
-        self._token = self._extract_token(res)
+        self._extract_token(res)
 
         return res
 

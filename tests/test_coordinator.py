@@ -32,10 +32,10 @@ from custom_components.super_soco_custom.const import (
     DATA_DISPLAY_NAME,
     DATA_DISTANCE_FROM_HOME,
     DATA_ELEVATION,
-    DATA_LAST_TRIP_RIDE_DISTANCE,
     DATA_LAST_WARNING_MESSAGE,
     DATA_LAST_WARNING_TIME,
     DATA_LAST_WARNING_TITLE,
+    DATA_LAST_GPS_TIME,
     DATA_LATITUDE,
     DATA_LONGITUDE,
     DATA_NATIVE_PUSH_NOTIFICATIONS,
@@ -44,6 +44,11 @@ from custom_components.super_soco_custom.const import (
     DATA_RADIUS,
     DATA_RESULTS,
     DATA_REVERSE_GEOCODING,
+    DATA_SPEED,
+    DATA_TODAY_AVG_SPEED,
+    DATA_TODAY_DISTANCE,
+    DATA_TODAY_MAX_SPEED,
+    DATA_TODAY_RIDE_TIME,
     DATA_VIN,
     DATA_WIND_ROSE_COURSE,
     DIR_ARRIVED,
@@ -53,9 +58,9 @@ from custom_components.super_soco_custom.const import (
     DOMAIN,
     HOME_ZONE,
     OPT_ENABLE_ALTITUDE_ENTITY,
-    OPT_ENABLE_LAST_TRIP_ENTITIES,
     OPT_ENABLE_LAST_WARNING_ENTITY,
     OPT_ENABLE_REVERSE_GEOCODING_ENTITY,
+    OPT_ENABLE_TODAY_STATISTICS_ENTITIES,
     POWER_ON_UPDATE_SECONDS,
 )
 from custom_components.super_soco_custom.coordinator import (
@@ -63,7 +68,7 @@ from custom_components.super_soco_custom.coordinator import (
 )
 from custom_components.super_soco_custom.open_street_map_api import OpenStreetMapAPI
 from custom_components.super_soco_custom.open_topo_data_api import OpenTopoDataAPI
-from custom_components.super_soco_custom.vmoto_api import VmotoAPI
+from custom_components.super_soco_custom.vmoto_api import ClientAuthError, VmotoAPI
 
 # Shared mocks for use in multiple tests (must be after all imports)
 osm = create_autospec(OpenStreetMapAPI, instance=True)
@@ -103,20 +108,15 @@ async def test_async_update_fetch_user_missing_data_raises_updatefailed(hass):
 
 
 @pytest.mark.asyncio
-async def test_async_update_null_device_in_response_raises_updatefailed(hass):
-    """Coordinator should raise UpdateFailed when get_user returns device: null."""
+async def test_async_update_missing_device_data_raises_updatefailed(hass):
+    """Coordinator should raise UpdateFailed when get_device returns no data."""
     entry = MockConfigEntry(domain=DOMAIN, data={})
 
     bad_client = create_autospec(VmotoAPI, instance=True)
     bad_client.get_user = AsyncMock(
-        return_value={
-            "data": {
-                "userBindDevice": None,
-                "user": {"userId": 1281},
-                "device": None,
-            }
-        }
+        return_value=json.loads(load_fixture("vmoto_user.json"))
     )
+    bad_client.get_device = AsyncMock(return_value={DATA_DATA: None})
 
     coord = VmotoDataUpdateCoordinator(
         hass,
@@ -194,13 +194,12 @@ async def test_course_and_geo_and_set_switch_vmoto(hass, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_get_last_trip_and_warning_handle_exceptions_vmoto(hass):
-    """Ensure exception paths in vmoto last trip/warning are handled."""
+async def test_get_last_warning_handles_exceptions_vmoto(hass):
+    """Ensure exception paths in vmoto last warning are handled."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         data={},
         options={
-            OPT_ENABLE_LAST_TRIP_ENTITIES: True,
             OPT_ENABLE_LAST_WARNING_ENTITY: True,
         },
     )
@@ -209,7 +208,9 @@ async def test_get_last_trip_and_warning_handle_exceptions_vmoto(hass):
     client.get_user = AsyncMock(
         return_value=json.loads(load_fixture("vmoto_user.json"))
     )
-    client.get_tracking_history_list = AsyncMock(side_effect=Exception("boom-trips"))
+    client.get_device = AsyncMock(
+        return_value=json.loads(load_fixture("vmoto_device.json"))
+    )
     client.get_warning_list = AsyncMock(side_effect=Exception("boom-warns"))
 
     coord = VmotoDataUpdateCoordinator(
@@ -225,9 +226,6 @@ async def test_get_last_trip_and_warning_handle_exceptions_vmoto(hass):
     coord._device_no = "d1"
 
     # Coordinator now raises UpdateFailed on generic API exceptions
-    with pytest.raises(UpdateFailed):
-        await coord._get_last_trip_data()
-
     with pytest.raises(UpdateFailed):
         await coord._get_last_warning_data()
 
@@ -308,7 +306,7 @@ async def test_async_update_missing_device_number_raises_update_failed(hass):
     # get_user returns DATA_DATA but device no is explicitly None
     # use literal keys matching the API payload to avoid constant resolution issues
     bad_client.get_user = AsyncMock(
-        return_value={"data": {"user": {"userId": 1}, "device": {"deviceNo": None}}}
+        return_value={"data": {"userId": 1, "deviceNo": None}}
     )
 
     coord = VmotoDataUpdateCoordinator(
@@ -327,9 +325,6 @@ async def test_async_update_missing_device_number_raises_update_failed(hass):
 async def test_coordinator_altitude_home_course_and_index_errors(hass):
     # client that returns empty lists to trigger IndexError branches
     empty_client = create_autospec(VmotoAPI, instance=True)
-    empty_client.get_tracking_history_list = AsyncMock(
-        return_value={DATA_DATA: {DATA_DATA: []}}
-    )
     empty_client.get_warning_list = AsyncMock(return_value={DATA_DATA: {DATA_DATA: []}})
 
     topo = create_autospec(OpenTopoDataAPI, instance=True)
@@ -340,7 +335,6 @@ async def test_coordinator_altitude_home_course_and_index_errors(hass):
         data={},
         options={
             OPT_ENABLE_ALTITUDE_ENTITY: False,
-            OPT_ENABLE_LAST_TRIP_ENTITIES: True,
             OPT_ENABLE_LAST_WARNING_ENTITY: True,
         },
     )
@@ -385,11 +379,8 @@ async def test_coordinator_altitude_home_course_and_index_errors(hass):
     res = coord._get_home_data(0.0, 0.0)
     assert DATA_DISTANCE_FROM_HOME in res
 
-    # last trip and warning index error now raise UpdateFailed
+    # last warning index error now raises UpdateFailed
     coord._last_data = {}
-    with pytest.raises(UpdateFailed):
-        await coord._get_last_trip_data()
-
     with pytest.raises(UpdateFailed):
         await coord._get_last_warning_data()
 
@@ -494,26 +485,6 @@ async def test_home_stationary(hass):
 
 
 @pytest.mark.asyncio
-async def test_last_trip_entities_disabled_returns_unavailable(hass):
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={},
-        options={OPT_ENABLE_LAST_TRIP_ENTITIES: False},
-    )
-    coord = VmotoDataUpdateCoordinator(
-        hass,
-        entry,
-        cast("VmotoAPI", None),
-        cast("OpenStreetMapAPI", None),
-        cast("OpenTopoDataAPI", None),
-    )
-
-    res = await coord._get_last_trip_data()
-
-    assert res[DATA_LAST_TRIP_RIDE_DISTANCE] == STATE_UNAVAILABLE
-
-
-@pytest.mark.asyncio
 async def test_last_warning_entities_disabled(hass):
     # disabled branch
     entry_disabled = MockConfigEntry(
@@ -603,7 +574,8 @@ async def test_reverse_geocoding_exception(hass):
 async def test_coordinator_full_data_path(
     hass,
     bypass_vmoto_get_user,
-    bypass_vmoto_get_tracking_history_list,
+    bypass_vmoto_get_device,
+    bypass_vmoto_get_run_day_statistics,
     bypass_vmoto_get_warning_list,
     bypass_get_mapzen,
 ):
@@ -631,15 +603,15 @@ async def test_coordinator_full_data_path(
     assert data.get(DATA_DEVICE_NO) is not None
     assert data.get(DATA_REVERSE_GEOCODING) is not None
     assert data.get(DATA_VIN) is not None
-    # last trip fields may be absent depending on fixture shapes; ensure data loaded
     assert data
 
 
 @pytest.mark.asyncio
-async def test_vmoto_last_trip_and_warning_and_reverse(
+async def test_vmoto_last_warning_and_reverse(
     hass,
     bypass_vmoto_get_user,
-    bypass_vmoto_get_tracking_history_list,
+    bypass_vmoto_get_device,
+    bypass_vmoto_get_run_day_statistics,
     bypass_vmoto_get_warning_list,
 ):
     entry = MockConfigEntry(
@@ -652,8 +624,11 @@ async def test_vmoto_last_trip_and_warning_and_reverse(
     client.get_user = AsyncMock(
         return_value=json.loads(load_fixture("vmoto_user.json"))
     )
-    client.get_tracking_history_list = AsyncMock(
-        return_value=json.loads(load_fixture("vmoto_tracking_history_list.json"))
+    client.get_device = AsyncMock(
+        return_value=json.loads(load_fixture("vmoto_device.json"))
+    )
+    client.get_run_day_statistics = AsyncMock(
+        return_value=json.loads(load_fixture("vmoto_run_day_statistics.json"))
     )
     client.get_warning_list = AsyncMock(
         return_value=json.loads(load_fixture("vmoto_warning_list.json"))
@@ -675,17 +650,54 @@ async def test_vmoto_last_trip_and_warning_and_reverse(
 
     assert rev[DATA_REVERSE_GEOCODING] == "Test display name"
 
-    # now call last trip and last warning via their methods
+    # now call last warning via its method
     coord._user_id = 1
     coord._device_no = "d1"
 
-    trip = await coord._get_last_trip_data()
     warn = await coord._get_last_warning_data()
 
-    assert trip  # ensure we got some trip data back
     # coordinator returns camelCase keys for warnings
     assert isinstance(warn, dict)
     assert warn.get(DATA_LAST_WARNING_TIME) is not None
+
+
+@pytest.mark.asyncio
+async def test_user_data_is_requested_once_and_device_on_every_update(hass):
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+
+    client = create_autospec(VmotoAPI, instance=True)
+    client.get_user = AsyncMock(
+        return_value=json.loads(load_fixture("vmoto_user.json"))
+    )
+    client.get_device = AsyncMock(
+        return_value=json.loads(load_fixture("vmoto_device.json"))
+    )
+
+    client.get_run_day_statistics = AsyncMock(
+        return_value=json.loads(load_fixture("vmoto_run_day_statistics.json"))
+    )
+    client.get_warning_list = AsyncMock(
+        return_value=json.loads(load_fixture("vmoto_warning_list.json"))
+    )
+
+    coord = VmotoDataUpdateCoordinator(hass, entry, client, osm, otd)
+
+    first = await coord._async_update_data()
+    second = await coord._async_update_data()
+
+    assert client.get_user.await_count == 1
+    assert client.get_device.await_count == 2
+    assert first[DATA_VIN] == second[DATA_VIN] == "LYSTCM123M1234567"
+    assert first[DATA_BATTERY] == 43
+    # Powered off in the fixture
+    assert first[DATA_SPEED] == 0.0
+    # Latest server day, statistics are fetched only once while powered off
+    assert first[DATA_TODAY_DISTANCE] == 3.83
+    assert first[DATA_TODAY_MAX_SPEED] == 56.0
+    assert first[DATA_TODAY_AVG_SPEED] == 21.97
+    assert first[DATA_TODAY_RIDE_TIME] == 628
+    assert second[DATA_TODAY_DISTANCE] == 3.83
+    assert client.get_run_day_statistics.await_count == 1
 
 
 @pytest.mark.asyncio
@@ -701,8 +713,11 @@ async def test_vmoto_full_data_path(hass):
     client.get_user = AsyncMock(
         return_value=json.loads(load_fixture("vmoto_user.json"))
     )
-    client.get_tracking_history_list = AsyncMock(
-        return_value=json.loads(load_fixture("vmoto_tracking_history_list.json"))
+    client.get_device = AsyncMock(
+        return_value=json.loads(load_fixture("vmoto_device.json"))
+    )
+    client.get_run_day_statistics = AsyncMock(
+        return_value=json.loads(load_fixture("vmoto_run_day_statistics.json"))
     )
     client.get_warning_list = AsyncMock(
         return_value=json.loads(load_fixture("vmoto_warning_list.json"))
@@ -727,14 +742,14 @@ async def test_vmoto_full_data_path(hass):
 
 
 @pytest.mark.asyncio
-async def test_coordinator_raises_auth_failed_on_client_400(
+async def test_coordinator_raises_auth_failed_on_token_invalid(
     hass, make_client_response_error
 ):
-    """Coordinator should raise ConfigEntryAuthFailed on 400 ClientResponseError."""
+    """Coordinator should raise ConfigEntryAuthFailed on a 2004 ClientResponseError."""
     entry = MockConfigEntry(domain=DOMAIN, data={})
 
     bad_client = create_autospec(VmotoAPI, instance=True)
-    bad_client.get_user = AsyncMock(side_effect=make_client_response_error(status=400))
+    bad_client.get_user = AsyncMock(side_effect=ClientAuthError())
 
     coord = VmotoDataUpdateCoordinator(
         hass,
@@ -745,6 +760,22 @@ async def test_coordinator_raises_auth_failed_on_client_400(
     )
 
     with pytest.raises(ConfigEntryAuthFailed):
+        await coord._async_update_data()
+
+
+@pytest.mark.asyncio
+async def test_coordinator_does_not_reauth_on_client_400(
+    hass, make_client_response_error
+):
+    """A 400 is not an auth failure and must not start a reauth flow."""
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+
+    bad_client = create_autospec(VmotoAPI, instance=True)
+    bad_client.get_user = AsyncMock(side_effect=make_client_response_error(status=400))
+
+    coord = VmotoDataUpdateCoordinator(hass, entry, bad_client, osm_errors, otd_errors)
+
+    with pytest.raises(UpdateFailed):
         await coord._async_update_data()
 
 
@@ -841,55 +872,6 @@ def test_set_update_interval_power_on_and_off():
 
 
 @pytest.mark.asyncio
-async def test_get_last_trip_client_response_error_non_auth(
-    hass, make_client_response_error
-):
-    """ClientResponseError with non-auth status in _get_last_trip_data should be logged, not re-raised."""
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={},
-        options={OPT_ENABLE_LAST_TRIP_ENTITIES: True},
-    )
-
-    client = create_autospec(VmotoAPI, instance=True)
-    client.get_tracking_history_list = AsyncMock(
-        side_effect=make_client_response_error(status=500)
-    )
-
-    coord = VmotoDataUpdateCoordinator(hass, entry, client, osm, otd)
-    coord._user_id = 1
-    coord._device_no = "d1"
-
-    res = await coord._get_last_trip_data()
-    assert isinstance(res, dict)
-
-
-@pytest.mark.asyncio
-async def test_get_last_trip_client_response_error_auth_reraises(
-    hass, make_client_response_error
-):
-    """ClientResponseError with auth-related status in _get_last_trip_data should be re-raised."""
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={},
-        options={OPT_ENABLE_LAST_TRIP_ENTITIES: True},
-    )
-
-    client = create_autospec(VmotoAPI, instance=True)
-    client.get_tracking_history_list = AsyncMock(
-        side_effect=make_client_response_error(status=400)
-    )
-
-    coord = VmotoDataUpdateCoordinator(hass, entry, client, osm, otd)
-    coord._user_id = 1
-    coord._device_no = "d1"
-
-    # Auth-related client errors are re-raised as ConfigEntryAuthFailed
-    with pytest.raises(ConfigEntryAuthFailed):
-        await coord._get_last_trip_data()
-
-
-@pytest.mark.asyncio
 async def test_get_last_warning_client_response_error_non_auth(
     hass, make_client_response_error
 ):
@@ -925,9 +907,7 @@ async def test_get_last_warning_client_response_error_auth_reraises(
     )
 
     client = create_autospec(VmotoAPI, instance=True)
-    client.get_warning_list = AsyncMock(
-        side_effect=make_client_response_error(status=400)
-    )
+    client.get_warning_list = AsyncMock(side_effect=ClientAuthError())
 
     coord = VmotoDataUpdateCoordinator(hass, entry, client, osm, otd)
     coord._user_id = 1
@@ -995,28 +975,6 @@ async def test_get_reverse_disabled_returns_unavailable(hass):
 
 
 @pytest.mark.asyncio
-async def test_get_last_trip_handles_index_error(hass):
-    entry = MockConfigEntry(domain=DOMAIN, data={}, options={})
-
-    client = create_autospec(VmotoAPI, instance=True)
-    client.get_tracking_history_list = AsyncMock(
-        return_value={DATA_DATA: {DATA_DATA: []}}
-    )
-
-    coord = VmotoDataUpdateCoordinator(
-        hass,
-        entry,
-        client,
-        osm,
-        otd,
-    )
-
-    # Missing ids now result in UpdateFailed
-    with pytest.raises(UpdateFailed):
-        await coord._get_last_trip_data()
-
-
-@pytest.mark.asyncio
 async def test_get_last_warning_handles_index_error(hass):
     entry = MockConfigEntry(domain=DOMAIN, data={}, options={})
 
@@ -1034,25 +992,6 @@ async def test_get_last_warning_handles_index_error(hass):
     # Missing ids now result in UpdateFailed
     with pytest.raises(UpdateFailed):
         await coord._get_last_warning_data()
-
-
-@pytest.mark.asyncio
-async def test_get_last_trip_empty_list_returns_defaults(hass):
-    """When tracking history returns an empty list, coordinator returns defaults."""
-    entry = MockConfigEntry(domain=DOMAIN, data={}, options={})
-
-    client = create_autospec(VmotoAPI, instance=True)
-    client.get_tracking_history_list = AsyncMock(
-        return_value={DATA_DATA: {DATA_DATA: []}}
-    )
-
-    coord = VmotoDataUpdateCoordinator(hass, entry, client, osm, otd)
-    coord._user_id = 1
-    coord._device_no = "d1"
-
-    res = await coord._get_last_trip_data()
-    assert isinstance(res, dict)
-    assert DATA_LAST_TRIP_RIDE_DISTANCE in res
 
 
 @pytest.mark.asyncio
@@ -1101,7 +1040,8 @@ async def test_set_switch_state_attribute_error(hass, caplog):
 async def test_async_update_uses_cached_data_when_powered_off_and_not_moving(
     hass,
     bypass_vmoto_get_user,
-    bypass_vmoto_get_tracking_history_list,
+    bypass_vmoto_get_device,
+    bypass_vmoto_get_run_day_statistics,
     bypass_vmoto_get_warning_list,
     bypass_get_mapzen,
 ):
@@ -1130,28 +1070,107 @@ async def test_async_update_uses_cached_data_when_powered_off_and_not_moving(
     assert data2.get(DATA_LATITUDE) == data1.get(DATA_LATITUDE)
 
 
+def _statistics_coordinator(hass, responses):
+    client = create_autospec(VmotoAPI, instance=True)
+    client.get_run_day_statistics = AsyncMock(side_effect=responses)
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+
+    return client, VmotoDataUpdateCoordinator(hass, entry, client, osm, otd)
+
+
 @pytest.mark.asyncio
-async def test_get_last_trip_data_up_to_date_path(hass):
-    """Covers line 455: 'Last trip data is up to date' else branch."""
+async def test_run_statistics_disabled_returns_unavailable_without_request(hass):
+    client = create_autospec(VmotoAPI, instance=True)
     entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={},
-        options={OPT_ENABLE_LAST_TRIP_ENTITIES: True},
+        domain=DOMAIN, data={}, options={OPT_ENABLE_TODAY_STATISTICS_ENTITIES: False}
     )
-    coord = VmotoDataUpdateCoordinator(
-        hass,
-        entry,
-        cast("VmotoAPI", None),
-        cast("OpenStreetMapAPI", None),
-        cast("OpenTopoDataAPI", None),
-    )
+    coord = VmotoDataUpdateCoordinator(hass, entry, client, osm, otd)
 
-    # Provide non-unknown, non-unavailable ride distance so the cache is considered valid
-    coord._last_data = {DATA_LAST_TRIP_RIDE_DISTANCE: 12.5}
-    coord._is_powered_on = True  # powered on → sub-condition is False → else path
+    res = await coord._get_run_statistics_data()
 
-    result = await coord._get_last_trip_data()
+    assert res[DATA_TODAY_DISTANCE] == STATE_UNAVAILABLE
+    assert res[DATA_TODAY_MAX_SPEED] == STATE_UNAVAILABLE
+    client.get_run_day_statistics.assert_not_awaited()
 
-    # Should return data from _last_data (cache), not attempt an API call
-    assert isinstance(result, dict)
-    assert result.get(DATA_LAST_TRIP_RIDE_DISTANCE) == 12.5
+
+@pytest.mark.asyncio
+async def test_run_statistics_empty_list_keeps_cached_values(hass):
+    empty = {DATA_DATA: {"userDayRunPointResponseList": []}}
+    _, coord = _statistics_coordinator(hass, [empty])
+    coord._last_data = {DATA_TODAY_DISTANCE: 1.5}
+
+    res = await coord._get_run_statistics_data()
+
+    assert res[DATA_TODAY_DISTANCE] == 1.5
+    assert res[DATA_TODAY_MAX_SPEED] is None
+
+
+@pytest.mark.asyncio
+async def test_run_statistics_is_throttled_while_powered_on(hass):
+    stats = json.loads(load_fixture("vmoto_run_day_statistics.json"))
+    client, coord = _statistics_coordinator(hass, [stats, stats, stats])
+    coord._is_powered_on = True
+
+    await coord._get_run_statistics_data()
+    await coord._get_run_statistics_data()
+    assert client.get_run_day_statistics.await_count == 1
+
+    coord._last_run_statistics_timestamp -= 61
+    await coord._get_run_statistics_data()
+    assert client.get_run_day_statistics.await_count == 2
+
+    # Powering off triggers a final refresh
+    coord._is_powered_on = False
+    await coord._get_run_statistics_data()
+    assert client.get_run_day_statistics.await_count == 3
+
+
+@pytest.mark.asyncio
+async def test_run_statistics_errors(hass):
+    client, coord = _statistics_coordinator(hass, [Exception("boom")])
+    coord._last_data = {DATA_TODAY_DISTANCE: 2.0}
+
+    # Non-critical errors keep the cached values
+    assert (await coord._get_run_statistics_data())[DATA_TODAY_DISTANCE] == 2.0
+
+    client, coord = _statistics_coordinator(hass, [ClientAuthError()])
+    with pytest.raises(ConfigEntryAuthFailed):
+        await coord._get_run_statistics_data()
+
+
+def _gps_poll(seconds: int, meters_north: float = 0.0) -> dict:
+    return {
+        DATA_LAST_GPS_TIME: 1_000_000_000_000 + seconds * 1000,
+        DATA_LATITUDE: 41.0 + meters_north / 111_195,
+        DATA_LONGITUDE: 2.0,
+    }
+
+
+def test_speed_is_calculated_from_gps_fixes(hass):
+    _, coord = _statistics_coordinator(hass, [])
+    coord._is_powered_on = True
+
+    # First fix has nothing to compare against
+    assert coord._calculate_speed(_gps_poll(0)) is None
+    # 10 m/s = 36 km/h
+    assert coord._calculate_speed(_gps_poll(5, 50)) == pytest.approx(36.0, abs=0.5)
+    # Same fix again: unchanged
+    assert coord._calculate_speed(_gps_poll(5, 50)) == pytest.approx(36.0, abs=0.5)
+    # Averaged with the previous sample: (36 + 54) / 2
+    assert coord._calculate_speed(_gps_poll(10, 125)) == pytest.approx(45.0, abs=0.5)
+
+
+def test_speed_ignores_jitter_stale_fixes_and_power_off(hass):
+    _, coord = _statistics_coordinator(hass, [])
+    coord._is_powered_on = True
+
+    coord._calculate_speed(_gps_poll(0))
+    # 2 m in 5 s = 1.4 km/h, below the jitter threshold
+    assert coord._calculate_speed(_gps_poll(5, 2)) == 0.0
+    # Gap too long (e.g. first fix after power on): speed is unknown
+    assert coord._calculate_speed(_gps_poll(500, 1000)) is None
+    # Teleport beyond the maximum speed is discarded
+    assert coord._calculate_speed(_gps_poll(505, 5000)) is None
+
+    coord._is_powered_on = False
+    assert coord._calculate_speed(_gps_poll(510, 5000)) == 0.0

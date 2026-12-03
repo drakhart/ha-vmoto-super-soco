@@ -20,3 +20,25 @@ MOCK_VMOTO_CONFIG = {
     CONF_PHONE_PREFIX: "34",
     CONF_TOKEN: None,
 }
+
+# Mock API payloads and values
+MOCK_API_TOKEN = "XCAIOT eyJhbGciOiJIUzUxMiJ9.eyJ1ZXIiOiIxIn0.c2ln"
+MOCK_NEW_INDEX = {
+    "status": 200,
+    "data": {
+        "userId": 1,
+        "carName": "TC Max",
+        "carFrameNumber": "VIN",
+        "deviceNo": "IMEI",
+        "vehicleImg": "https://example.com/car.png",
+    },
+}
+MOCK_DEVICE = {
+    "status": 200,
+    "data": {
+        "nowElec": 84,
+        "powerStatus": 0,
+        "latitude": 1.0,
+        "longitude": 2.0,
+    },
+}

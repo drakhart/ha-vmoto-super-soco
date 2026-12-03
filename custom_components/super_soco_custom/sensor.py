@@ -1,11 +1,12 @@
 import logging
 
 from homeassistant.components.sensor import SensorEntity
-from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 
 from .const import (
     DEFAULT_STRING,
     DOMAIN,
+    SENSOR_DISPLAY_PRECISIONS,
     SENSORS,
 )
 from .entity import VmotoEntity
@@ -83,12 +84,32 @@ class VmotoSensor(VmotoEntity, SensorEntity):
 
     @property
     def native_value(self):
-        return self.coordinator.data.get(self._key)
+        value = self.coordinator.data.get(self._key)
+
+        # The coordinator uses the "unknown" string as a placeholder. Home Assistant
+        # rejects it for numeric and timestamp sensors, where None is the supported
+        # way to report an unknown state. Plain text sensors keep the value as is.
+        if value == STATE_UNKNOWN and self._expects_typed_value:
+            return None
+
+        return value
+
+    @property
+    def _expects_typed_value(self):
+        return (
+            self._device_class is not None
+            or self._state_class is not None
+            or self._unit is not None
+        )
 
     @property
     def native_unit_of_measurement(self):
         if self.native_value != STATE_UNAVAILABLE and self._unit is not None:
             return self._unit
+
+    @property
+    def suggested_display_precision(self):
+        return SENSOR_DISPLAY_PRECISIONS.get(self._id)
 
     @property
     def icon(self):

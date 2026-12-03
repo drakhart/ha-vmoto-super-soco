@@ -24,17 +24,20 @@ PLATFORMS = [
 
 # General
 API_GEO_PRECISION = 4  # 4 decimals = 11.1 meters
-CONFIG_FLOW_VERSION = 3
+CONFIG_FLOW_VERSION = 4
 COURSE_ROUNDING_DECIMALS = 2
 DISTANCE_ROUNDING_DECIMALS = 2
 GPS_MAX_ACCURACY = 15  # It goes from 0 to 15
 HOME_ZONE = "zone.home"
 KM_IN_A_M = 0.001
-LAST_TRIP_CACHE_SECONDS = 600
 METERS_IN_EARTH_RADIUS = 6378160
 MILLISECONDS_IN_A_SECOND = 1000
-MINUTES_IN_AN_HOUR = 60
 POWER_OFF_DISTANCE_THRESHOLD_METERS = 16
+RUN_STATISTICS_CACHE_SECONDS = 60
+SPEED_AVERAGED_SAMPLES = 2
+SPEED_MAX_GPS_GAP_SECONDS = 15
+SPEED_MAX_KMH = 120
+SPEED_MIN_KMH = 6  # Anything slower is GPS jitter
 POWER_ON_UPDATE_SECONDS = 5
 SECONDS_IN_A_MINUTE = 60
 SIGNAL_MAX_STRENGTH = 4  # It goes from 0 to 4
@@ -70,15 +73,15 @@ LOGIN_METHOD_EMAIL = "email"
 # Option keys
 OPT_EMAIL = "email"
 OPT_ENABLE_ALTITUDE_ENTITY = "enable_altitude_entity"
-OPT_ENABLE_LAST_TRIP_ENTITIES = "enable_last_trip_entities"
 OPT_ENABLE_LAST_WARNING_ENTITY = "enable_last_warning_entity"
+OPT_ENABLE_TODAY_STATISTICS_ENTITIES = "enable_today_statistics_entities"
 OPT_ENABLE_REVERSE_GEOCODING_ENTITY = "enable_reverse_geocoding_entity"
 OPT_UPDATE_INTERVAL = "update_interval"
 
 # Option values
 DEFAULT_ENABLE_ALTITUDE_ENTITY = True
-DEFAULT_ENABLE_LAST_TRIP_ENTITIES = True
 DEFAULT_ENABLE_LAST_WARNING_ENTITY = True
+DEFAULT_ENABLE_TODAY_STATISTICS_ENTITIES = True
 DEFAULT_ENABLE_REVERSE_GEOCODING_ENTITY = False
 DEFAULT_UPDATE_INTERVAL_MINUTES = 1
 MAX_UPDATE_INTERVAL_MINUTES = 60
@@ -92,7 +95,6 @@ DATA_CONTENT = "content"
 DATA_COURSE = "course"
 DATA_CREATE_TIME = "createTime"
 DATA_DATA = "data"
-DATA_DEVICE = "device"
 DATA_DEVICE_NO = "deviceNo"
 DATA_DIR_OF_TRAVEL = "dir_of_travel"
 DATA_DISPLAY_NAME = "display_name"
@@ -102,23 +104,12 @@ DATA_ELEVATION = "elevation"
 DATA_ESTIMATED_RANGE = "endurance"
 DATA_GPS_ACCURACY = "gps"
 DATA_LAST_GPS_TIME = "lastGpsTime"
-DATA_LAST_TRIP_AVG_SPEED = "avgSpeed"
-DATA_LAST_TRIP_BEGIN_LATITUDE = "beginLatitude"
-DATA_LAST_TRIP_BEGIN_LONGITUDE = "beginLongitude"
-DATA_LAST_TRIP_BEGIN_TIME = "beginTime"
-DATA_LAST_TRIP_END_LATITUDE = "endLatitude"
-DATA_LAST_TRIP_END_LONGITUDE = "endLongitude"
-DATA_LAST_TRIP_END_TIME = "endTime"
-DATA_LAST_TRIP_MILEAGE = "mileage"
-DATA_LAST_TRIP_MINUTES = "minutes"
-DATA_LAST_TRIP_RIDE_DISTANCE = "rideDistance"
-DATA_LAST_TRIP_RIDE_TIME = "rideTime"
 DATA_LAST_WARNING_MESSAGE = "lastWarningMessage"
 DATA_LAST_WARNING_TIME = "lastWarningTime"
 DATA_LAST_WARNING_TITLE = "lastWarningTitle"
 DATA_LATITUDE = "latitude"
 DATA_LONGITUDE = "longitude"
-DATA_MODEL_NAME = "carModelName"
+DATA_MODEL_NAME = "carName"
 DATA_NATIVE_PUSH_NOTIFICATIONS = "isWarnPush"
 DATA_NATIVE_TRACKING_HISTORY = "historyLocusSwitch"
 DATA_POWER_STATUS = "powerStatus"
@@ -138,13 +129,14 @@ DATA_REVERSE_GEOCODING_STATE = "state"
 DATA_REVERSE_GEOCODING_STATE_DISTRICT = "state_district"
 DATA_REVERSE_GEOCODING_VILLAGE = "village"
 DATA_SIGNAL_STRENGTH = "gsm"
-DATA_SPEED = "sleep"  # Intended typo
+DATA_SPEED = "speed"
 DATA_TITLE = "title"
-DATA_TRIP_DISTANCE = "mileages"
-DATA_USER = "user"
-DATA_USER_BIND_DEVICE = "userBindDevice"
+DATA_TODAY_AVG_SPEED = "avgSpeed"
+DATA_TODAY_DISTANCE = "allMileage"
+DATA_TODAY_MAX_SPEED = "maxSpeed"
+DATA_TODAY_RIDE_TIME = "allMinutes"
 DATA_USER_ID = "userId"
-DATA_VEHICLE_IMAGE_URL = "fileUrl"
+DATA_VEHICLE_IMAGE_URL = "vehicleImg"
 DATA_VIN = "carFrameNumber"
 DATA_WIND_ROSE_COURSE = "wind_rose_course"
 
@@ -265,41 +257,6 @@ SENSORS = [
         None,
     ),
     (
-        "last_trip_average_speed",
-        DATA_LAST_TRIP_AVG_SPEED,
-        UnitOfSpeed.KILOMETERS_PER_HOUR,
-        "mdi:speedometer",
-        SensorDeviceClass.SPEED,
-        SensorStateClass.MEASUREMENT,
-        None,
-    ),
-    (
-        "last_trip_distance",
-        DATA_LAST_TRIP_RIDE_DISTANCE,
-        UnitOfLength.KILOMETERS,
-        "mdi:map-marker-distance",
-        SensorDeviceClass.DISTANCE,
-        SensorStateClass.MEASUREMENT,
-        {
-            "begin_latitude": DATA_LAST_TRIP_BEGIN_LATITUDE,
-            "begin_longitude": DATA_LAST_TRIP_BEGIN_LONGITUDE,
-            "end_latitude": DATA_LAST_TRIP_END_LATITUDE,
-            "end_longitude": DATA_LAST_TRIP_END_LONGITUDE,
-        },
-    ),
-    (
-        "last_trip_duration",
-        DATA_LAST_TRIP_RIDE_TIME,
-        UnitOfTime.SECONDS,
-        "mdi:timer",
-        SensorDeviceClass.DURATION,
-        SensorStateClass.MEASUREMENT,
-        {
-            "begin_time": DATA_LAST_TRIP_BEGIN_TIME,
-            "end_time": DATA_LAST_TRIP_END_TIME,
-        },
-    ),
-    (
         "last_warning",
         DATA_LAST_WARNING_TIME,
         None,
@@ -350,12 +307,39 @@ SENSORS = [
         None,
     ),
     (
-        "trip_distance",
-        DATA_TRIP_DISTANCE,
+        "today_average_speed",
+        DATA_TODAY_AVG_SPEED,
+        UnitOfSpeed.KILOMETERS_PER_HOUR,
+        "mdi:speedometer",
+        SensorDeviceClass.SPEED,
+        SensorStateClass.MEASUREMENT,
+        None,
+    ),
+    (
+        "today_distance",
+        DATA_TODAY_DISTANCE,
         UnitOfLength.KILOMETERS,
         "mdi:map-marker-distance",
         SensorDeviceClass.DISTANCE,
         SensorStateClass.TOTAL_INCREASING,
+        None,
+    ),
+    (
+        "today_max_speed",
+        DATA_TODAY_MAX_SPEED,
+        UnitOfSpeed.KILOMETERS_PER_HOUR,
+        "mdi:speedometer",
+        SensorDeviceClass.SPEED,
+        SensorStateClass.MEASUREMENT,
+        None,
+    ),
+    (
+        "today_ride_time",
+        DATA_TODAY_RIDE_TIME,
+        UnitOfTime.SECONDS,
+        "mdi:timer",
+        SensorDeviceClass.DURATION,
+        SensorStateClass.MEASUREMENT,
         None,
     ),
     (
@@ -377,6 +361,23 @@ SENSORS = [
         None,
     ),
 ]
+
+# Default decimals shown in the UI (users can override them per entity)
+SENSOR_DISPLAY_PRECISIONS = {
+    "altitude": 0,
+    "battery": 0,
+    "course": 0,
+    "distance_from_home": 2,
+    "ecu_battery": 0,
+    "estimated_range": 0,
+    "gps_accuracy": 0,
+    "signal_strength": 0,
+    "speed": 1,
+    "today_average_speed": 1,
+    "today_distance": 1,
+    "today_max_speed": 1,
+    "today_ride_time": 0,
+}
 
 SWITCHES = [
     (

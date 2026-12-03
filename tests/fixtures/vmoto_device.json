@@ -1,0 +1,17 @@
+{
+  "status": "200",
+  "data": {
+    "ecuElec": 100,
+    "endurance": 30,
+    "gps": 12,
+    "gsm": 2,
+    "historyLocusSwitch": 1,
+    "isWarnPush": 0,
+    "lastGpsTime": 1665146879908,
+    "latitude": 41.390205,
+    "longitude": 2.154007,
+    "nowElec": 43,
+    "powerStatus": 0,
+    "todayCycling": 0
+  }
+}

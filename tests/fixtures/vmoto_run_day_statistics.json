@@ -1,0 +1,31 @@
+{
+  "success": true,
+  "status": 200,
+  "message": "SUCCESS",
+  "data": {
+    "totalMileage": null,
+    "totalMinutes": null,
+    "bindDays": null,
+    "runDays": null,
+    "ridingRecord": null,
+    "todayMileage": null,
+    "todayMinutes": null,
+    "consumePower": null,
+    "userDayRunPointResponseList": [
+      {
+        "allMileage": 3.8307149999999983,
+        "allMinutes": 10.4625,
+        "maxSpeed": 56.0,
+        "avgSpeed": 21.97,
+        "date": "2026-12-04"
+      },
+      {
+        "allMileage": 0.0,
+        "allMinutes": 0.0,
+        "maxSpeed": 0.0,
+        "avgSpeed": 0.0,
+        "date": "2026-12-03"
+      }
+    ]
+  }
+}

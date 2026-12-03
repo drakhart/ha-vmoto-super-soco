@@ -27,8 +27,8 @@ from .const import (
     CONF_TOKEN,
     CONFIG_FLOW_VERSION,
     DEFAULT_ENABLE_ALTITUDE_ENTITY,
-    DEFAULT_ENABLE_LAST_TRIP_ENTITIES,
     DEFAULT_ENABLE_LAST_WARNING_ENTITY,
+    DEFAULT_ENABLE_TODAY_STATISTICS_ENTITIES,
     DEFAULT_ENABLE_REVERSE_GEOCODING_ENTITY,
     DEFAULT_STRING,
     DEFAULT_UPDATE_INTERVAL_MINUTES,
@@ -44,8 +44,8 @@ from .const import (
     NAME,
     OPT_EMAIL,
     OPT_ENABLE_ALTITUDE_ENTITY,
-    OPT_ENABLE_LAST_TRIP_ENTITIES,
     OPT_ENABLE_LAST_WARNING_ENTITY,
+    OPT_ENABLE_TODAY_STATISTICS_ENTITIES,
     OPT_ENABLE_REVERSE_GEOCODING_ENTITY,
     OPT_UPDATE_INTERVAL,
     PHONE_PREFIXES,
@@ -209,11 +209,13 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
                 return cast("FlowResult", self.async_abort(reason="reauth_successful"))
 
-            # Check whether a device is bound before creating the entry
+            # Check whether a device is bound before creating the entry. This does
+            # not use user/newindex: the API rejects a repeated request, and the
+            # coordinator requests it right after the entry is created.
             try:
                 client = self._get_vmoto_client()
-                user_res = await client.get_user()
-                if not (user_res.get("data") or {}).get("device"):
+                bind_res = await client.get_bind_list()
+                if not bind_res.get("data"):
                     return await self.async_step_bind_device()
             except Exception:
                 pass  # If the check fails, proceed; the coordinator will surface the error
@@ -442,10 +444,10 @@ class VmotoOptionsFlowHandler(config_entries.OptionsFlow):
                             ),
                         ): selector.selector({"boolean": {}}),
                         vol.Required(
-                            OPT_ENABLE_LAST_TRIP_ENTITIES,
+                            OPT_ENABLE_TODAY_STATISTICS_ENTITIES,
                             default=self.options.get(
-                                OPT_ENABLE_LAST_TRIP_ENTITIES,
-                                DEFAULT_ENABLE_LAST_TRIP_ENTITIES,
+                                OPT_ENABLE_TODAY_STATISTICS_ENTITIES,
+                                DEFAULT_ENABLE_TODAY_STATISTICS_ENTITIES,
                             ),
                         ): selector.selector({"boolean": {}}),
                         vol.Required(

@@ -98,37 +98,6 @@
             "last_gps_time": {
                 "name": "Último Horário do GPS"
             },
-            "last_trip_average_speed": {
-                "name": "Velocidade Média da Última Viagem"
-            },
-            "last_trip_distance": {
-                "name": "Distância da Última Viagem",
-                "state_attributes": {
-                    "begin_latitude": {
-                        "name": "Latitude Inicial"
-                    },
-                    "begin_longitude": {
-                        "name": "Longitude Inicial"
-                    },
-                    "end_latitude": {
-                        "name": "Latitude Final"
-                    },
-                    "end_longitude": {
-                        "name": "Longitude Final"
-                    }
-                }
-            },
-            "last_trip_duration": {
-                "name": "Duração da Última Viagem",
-                "state_attributes": {
-                    "begin_time": {
-                        "name": "Horário de Início"
-                    },
-                    "end_time": {
-                        "name": "Horário de Término"
-                    }
-                }
-            },
             "last_warning": {
                 "name": "Último Aviso",
                 "state_attributes": {
@@ -181,8 +150,17 @@
             "speed": {
                 "name": "Velocidade"
             },
-            "trip_distance": {
-                "name": "Distância da Viagem"
+            "today_average_speed": {
+                "name": "Velocidade Média de Hoje"
+            },
+            "today_distance": {
+                "name": "Distância de Hoje"
+            },
+            "today_max_speed": {
+                "name": "Velocidade Máxima de Hoje"
+            },
+            "today_ride_time": {
+                "name": "Tempo de Viagem de Hoje"
             },
             "vin": {
                 "name": "VIN"
@@ -225,17 +203,17 @@
                 "data": {
                     "email": "E-mail",
                     "enable_altitude_entity": "Ativar entidade de altitude",
-                    "enable_last_trip_entities": "Ativar entidades de última viagem",
                     "enable_last_warning_entity": "Ativar última entidade de aviso",
                     "enable_reverse_geocoding_entity": "Ativar entidade de geocodificação reversa",
+                    "enable_today_statistics_entities": "Ativar entidades de estatísticas de hoje",
                     "update_interval": "Intervalo de atualização em minutos"
                 },
                 "data_description": {
                     "email": "E-mail para API Open Street Maps; necessário apenas se a geocodificação reversa estiver ativada (leia {nominatim_url} para saber mais)",
                     "enable_altitude_entity": "Baixar dados adicionais do Open Topo Data usando o conjunto de dados Mapzen",
-                    "enable_last_trip_entities": "Baixar dados adicionais do Vmoto; disponível apenas se o histórico nativo estiver ativado; será atualizado a cada 10 minutos no máximo",
                     "enable_last_warning_entity": "Baixar dados adicionais do Vmoto",
                     "enable_reverse_geocoding_entity": "Transfere dados adicionais do Open Street Maps",
+                    "enable_today_statistics_entities": "Baixar dados adicionais do Vmoto (distância, velocidade média, velocidade máxima e tempo de viagem de hoje); pode exigir que o histórico de rastreamento nativo esteja ativado",
                     "update_interval": "Somente quando o veículo estiver desligado; quando estiver o intervalo será de 5 segundos"
                 }
             }
