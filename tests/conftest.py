@@ -93,6 +93,16 @@ def bypass_vmoto_get_tracking_history_list_fixture():
         yield
 
 
+@pytest.fixture(name="bypass_vmoto_get_device")
+def bypass_vmoto_get_device_fixture():
+    """Skip calls to get device data from Vmoto API."""
+    with patch(
+        "custom_components.super_soco_custom.VmotoAPI.get_device",
+        return_value=json.loads(load_fixture("vmoto_device.json")),
+    ):
+        yield
+
+
 @pytest.fixture(name="bypass_vmoto_get_user")
 def bypass_vmoto_get_user_fixture():
     """Skip calls to get user from Vmoto API."""
@@ -134,39 +144,3 @@ def make_client_response_error_fixture():
         return ClientResponseError(req_info, (), status=status)
 
     return _make
-
-
-@pytest.fixture(name="make_fake_session")
-def make_fake_session_fixture():
-    """
-    Factory to create a fake aiohttp-like session with queued responses.
-
-    Usage: session = make_fake_session([({'status': '403'}, 200), ({'status': '200'}, 200)])
-    Each item is a tuple (payload, status).
-    """
-
-    class FakeResponse:
-        def __init__(self, payload, status=200):
-            self._payload = payload
-            self.status = status
-
-        async def json(self):
-            return self._payload
-
-        def raise_for_status(self):
-            if getattr(self, "status", 200) >= 400:
-                raise Exception("http error")
-
-    class FakeSession:
-        def __init__(self, responses):
-            # responses: list of (payload, status)
-            self._responses = [FakeResponse(p, s) for p, s in responses]
-
-        async def post(self, url, headers=None, json=None):
-            return self._responses.pop(0)
-
-    def _factory(items):
-        # items is list of (payload, status)
-        return FakeSession(items)
-
-    return _factory

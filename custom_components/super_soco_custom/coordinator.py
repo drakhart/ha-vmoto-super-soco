@@ -1,6 +1,7 @@
 import logging
 from asyncio import gather, sleep
 from datetime import datetime, timedelta
+from typing import NoReturn
 
 from aiohttp import ClientResponseError
 from homeassistant.config_entries import ConfigEntry
@@ -18,7 +19,6 @@ from .const import (
     DATA_COURSE,
     DATA_CREATE_TIME,
     DATA_DATA,
-    DATA_DEVICE,
     DATA_DEVICE_NO,
     DATA_DIR_OF_TRAVEL,
     DATA_DISPLAY_NAME,
@@ -66,9 +66,7 @@ from .const import (
     DATA_SIGNAL_STRENGTH,
     DATA_SPEED,
     DATA_TITLE,
-    DATA_TRIP_DISTANCE,
-    DATA_USER,
-    DATA_USER_BIND_DEVICE,
+    DATA_TODAY_DISTANCE,
     DATA_USER_ID,
     DATA_VEHICLE_IMAGE_URL,
     DATA_VIN,
@@ -111,7 +109,7 @@ from .helpers import (
 )
 from .open_street_map_api import OpenStreetMapAPI
 from .open_topo_data_api import OpenTopoDataAPI
-from .vmoto_api import VmotoAPI
+from .vmoto_api import ClientAuthError, VmotoAPI
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
 
@@ -141,6 +139,7 @@ class VmotoDataUpdateCoordinator(DataUpdateCoordinator):
         self._last_trip_timestamp = None
         self._user_id: int | None = None
         self._device_no: str | None = None
+        self._user_data: dict | None = None
 
         _LOGGER.debug(
             "Setting initial update interval: %i minute(s)",
@@ -153,9 +152,13 @@ class VmotoDataUpdateCoordinator(DataUpdateCoordinator):
     async def _async_update_data(self):
         data = {}
 
-        # Inject user data first as it contains critical info for subsequent API calls
-        result = await self._get_user_data()
-        data |= result
+        # Inject user data (requested only once) and device data first as they
+        # contain critical info for subsequent API calls
+        if self._user_data is None:
+            self._user_data = await self._get_user_data()
+
+        data |= self._user_data
+        data |= await self._get_device_data()
 
         # Inject additional API data (run in parallel)
         results = await gather(
@@ -206,7 +209,6 @@ class VmotoDataUpdateCoordinator(DataUpdateCoordinator):
                 ),
                 DATA_LATITUDE: self._last_data.get(DATA_LATITUDE, STATE_UNKNOWN),
                 DATA_LONGITUDE: self._last_data.get(DATA_LONGITUDE, STATE_UNKNOWN),
-                DATA_SPEED: DEFAULT_FLOAT,
                 DATA_WIND_ROSE_COURSE: self._last_data.get(
                     DATA_WIND_ROSE_COURSE, STATE_UNKNOWN
                 ),
@@ -442,12 +444,13 @@ class VmotoDataUpdateCoordinator(DataUpdateCoordinator):
                     }
 
                     self._last_trip_timestamp = timestamp
+            except ClientAuthError as error:
+                _LOGGER.exception(
+                    "Authentication expired or revoked, please reauthenticate"
+                )
+                raise ConfigEntryAuthFailed from error
             except ClientResponseError as error:
-                if error.status in (400, 2004):
-                    _LOGGER.exception(
-                        "Authentication expired or revoked, please reauthenticate"
-                    )
-                    raise ConfigEntryAuthFailed from error
+                _LOGGER.debug("Request failed: %s", error)
             except Exception as error:
                 _LOGGER.exception(error)
                 raise UpdateFailed from error
@@ -509,12 +512,13 @@ class VmotoDataUpdateCoordinator(DataUpdateCoordinator):
                         ),
                         DATA_LAST_WARNING_TITLE: warning.get(DATA_TITLE, STATE_UNKNOWN),
                     }
+            except ClientAuthError as error:
+                _LOGGER.exception(
+                    "Authentication expired or revoked, please reauthenticate"
+                )
+                raise ConfigEntryAuthFailed from error
             except ClientResponseError as error:
-                if error.status in (400, 2004):
-                    _LOGGER.exception(
-                        "Authentication expired or revoked, please reauthenticate"
-                    )
-                    raise ConfigEntryAuthFailed from error
+                _LOGGER.debug("Request failed: %s", error)
             except Exception as error:
                 _LOGGER.exception(error)
                 raise UpdateFailed from error
@@ -621,8 +625,6 @@ class VmotoDataUpdateCoordinator(DataUpdateCoordinator):
         return data
 
     async def _get_user_data(self) -> dict:
-        data = {}
-
         try:
             _LOGGER.debug("Requesting user data")
 
@@ -631,22 +633,37 @@ class VmotoDataUpdateCoordinator(DataUpdateCoordinator):
             if not user_data:
                 raise UpdateFailed("Missing user data")
 
-            if not self._user_id:
-                self._user_id = user_data.get(DATA_USER).get(DATA_USER_ID)
+            user_id = user_data.get(DATA_USER_ID)
+            device_no = user_data.get(DATA_DEVICE_NO)
 
-            device_data = user_data.get(DATA_DEVICE)
+            if not user_id or not device_no:
+                raise UpdateFailed("Missing user id or device number")
+
+            self._user_id = user_id
+            self._device_no = device_no
+
+            return {
+                DATA_DEVICE_NO: device_no,
+                DATA_MODEL_NAME: user_data.get(DATA_MODEL_NAME),
+                DATA_VEHICLE_IMAGE_URL: user_data.get(DATA_VEHICLE_IMAGE_URL),
+                DATA_VIN: user_data.get(DATA_VIN),
+            }
+        except Exception as error:
+            self._raise_request_error(error)
+
+    async def _get_device_data(self) -> dict:
+        try:
+            _LOGGER.debug("Requesting device data")
+
+            device_data = (await self._client.get_device()).get(DATA_DATA)
 
             if not device_data:
                 raise UpdateFailed("Missing device data")
 
-            if not self._device_no:
-                self._device_no = device_data.get(DATA_DEVICE_NO)
-
             self._is_powered_on = device_data.get(DATA_POWER_STATUS)
 
-            data = {
+            return {
                 DATA_BATTERY: int(device_data.get(DATA_BATTERY)),
-                DATA_DEVICE_NO: device_data.get(DATA_DEVICE_NO),
                 DATA_ECU_BATTERY: int(device_data.get(DATA_ECU_BATTERY)),
                 DATA_ESTIMATED_RANGE: int(device_data.get(DATA_ESTIMATED_RANGE)),
                 DATA_GPS_ACCURACY: calculate_percentage(
@@ -657,9 +674,6 @@ class VmotoDataUpdateCoordinator(DataUpdateCoordinator):
                 ),
                 DATA_LATITUDE: float(device_data.get(DATA_LATITUDE)),
                 DATA_LONGITUDE: float(device_data.get(DATA_LONGITUDE)),
-                DATA_MODEL_NAME: user_data.get(DATA_USER_BIND_DEVICE).get(
-                    DATA_MODEL_NAME
-                ),
                 DATA_NATIVE_PUSH_NOTIFICATIONS: device_data.get(
                     DATA_NATIVE_PUSH_NOTIFICATIONS
                 ),
@@ -670,39 +684,29 @@ class VmotoDataUpdateCoordinator(DataUpdateCoordinator):
                 DATA_SIGNAL_STRENGTH: calculate_percentage(
                     device_data.get(DATA_SIGNAL_STRENGTH), SIGNAL_MAX_STRENGTH
                 ),
-                # Speed and trip distance are not provided by the Vmoto 2.0 API
-                DATA_SPEED: (
-                    float(device_data.get(DATA_SPEED))
-                    if device_data.get(DATA_SPEED) is not None
-                    else None
-                ),
-                DATA_TRIP_DISTANCE: (
+                # Placeholder until the speed is calculated via GPS
+                DATA_SPEED: None,
+                DATA_TODAY_DISTANCE: (
                     round(
-                        float(device_data.get(DATA_TRIP_DISTANCE)),
+                        float(device_data.get(DATA_TODAY_DISTANCE)),
                         DISTANCE_ROUNDING_DECIMALS,
                     )
-                    if device_data.get(DATA_TRIP_DISTANCE) is not None
+                    if device_data.get(DATA_TODAY_DISTANCE) is not None
                     else None
                 ),
-                DATA_VEHICLE_IMAGE_URL: user_data.get(DATA_USER_BIND_DEVICE).get(
-                    DATA_VEHICLE_IMAGE_URL
-                ),
-                DATA_VIN: user_data.get(DATA_USER_BIND_DEVICE).get(DATA_VIN),
             }
-        except ClientResponseError as error:
-            if error.status in (400, 2004):
-                _LOGGER.exception(
-                    "Authentication expired or revoked, please reauthenticate"
-                )
-                raise ConfigEntryAuthFailed from error
-
-            _LOGGER.exception(error)
-            raise UpdateFailed from error
         except Exception as error:
-            _LOGGER.exception(error)
-            raise UpdateFailed from error
+            self._raise_request_error(error)
 
-        return data
+    def _raise_request_error(self, error: Exception) -> NoReturn:
+        if isinstance(error, ClientAuthError):
+            _LOGGER.exception(
+                "Authentication expired or revoked, please reauthenticate"
+            )
+            raise ConfigEntryAuthFailed from error
+
+        _LOGGER.exception(error)
+        raise UpdateFailed from error
 
     def _is_geo_cache_outdated(self, latitude: float, longitude: float) -> bool:
         return (

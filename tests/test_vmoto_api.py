@@ -1,4 +1,4 @@
-"""Tests for vmoto vmoto_api."""
+"""Tests for the Vmoto API client."""
 
 import json
 from unittest.mock import MagicMock
@@ -13,86 +13,28 @@ from custom_components.super_soco_custom.const import (
     CONF_PHONE_NUMBER,
     CONF_PHONE_PREFIX,
 )
-from custom_components.super_soco_custom.vmoto_api import BASE_URL, VmotoAPI
+from custom_components.super_soco_custom.vmoto_api import (
+    BASE_URL,
+    ClientAuthError,
+    VmotoAPI,
+)
 
-from .const import MOCK_DEVICE_NO, MOCK_USER_ID, MOCK_VMOTO_CONFIG
+from .const import (
+    MOCK_API_TOKEN,
+    MOCK_DEVICE_NO,
+    MOCK_DEVICE,
+    MOCK_NEW_INDEX,
+    MOCK_USER_ID,
+    MOCK_VMOTO_CONFIG,
+)
+from .helpers import RecordingSession
 
 
-@pytest.mark.asyncio
-async def test_api(hass, aioclient_mock):
-    """Test API calls."""
-    # To test the api submodule, we first create an instance of our API client
-    api = VmotoAPI(
-        async_get_clientsession(hass),
-        MOCK_VMOTO_CONFIG[CONF_PHONE_PREFIX],
-        MOCK_VMOTO_CONFIG[CONF_PHONE_NUMBER],
-    )
+def make_email_api(session, token=None):
+    return VmotoAPI(session, email="test@example.com", token=token)
 
-    # Temp token
-    assert api._get_temp_token() == "1061DF687283FB6D662830C0B542D942"
 
-    # Login code
-    res_mock = json.loads(load_fixture("vmoto_login_code.json"))
-
-    aioclient_mock.post(f"{BASE_URL}/index/sendLogin4Code", json=res_mock)
-    assert await api.get_login_code() == res_mock
-
-    # Login
-    res_mock = json.loads(load_fixture("vmoto_login.json"))
-
-    aioclient_mock.post(f"{BASE_URL}/index/loginByCode", json=res_mock)
-    assert await api.login(MOCK_VMOTO_CONFIG[CONF_LOGIN_CODE]) == res_mock
-
-    # Get tracking history list
-    res_mock = json.loads(load_fixture("vmoto_tracking_history_list.json"))
-
-    aioclient_mock.post(f"{BASE_URL}/runTrail/list", json=res_mock)
-    assert (
-        await api.get_tracking_history_list(MOCK_USER_ID, MOCK_DEVICE_NO, 1, 1)
-        == res_mock
-    )
-
-    # Get user
-    res_mock = json.loads(load_fixture("vmoto_user.json"))
-
-    aioclient_mock.post(f"{BASE_URL}/user/newindex", json=res_mock)
-    assert await api.get_user() == res_mock
-
-    # Get warning list
-    res_mock = json.loads(load_fixture("vmoto_warning_list.json"))
-
-    aioclient_mock.post(
-        f"{BASE_URL}/deviceWarn/findDeviceWarnPageByUserId", json=res_mock
-    )
-    assert await api.get_warning_list(MOCK_USER_ID, 1, 1) == res_mock
-
-    # Set user privacy
-    res_mock = json.loads(load_fixture("vmoto_user_privacy.json"))
-
-    aioclient_mock.post(f"{BASE_URL}/user/setUserPrivacy", json=res_mock)
-    assert await api.set_user_privacy(MOCK_USER_ID, True, False) == res_mock
-
-    # Switch power
-    res_mock = json.loads(load_fixture("vmoto_switch_power.json"))
-
-    aioclient_mock.post(f"{BASE_URL}/device/click/{MOCK_DEVICE_NO}", json=res_mock)
-    assert await api.switch_power(MOCK_DEVICE_NO) == res_mock
-
-    # Bind device
-    res_mock = json.loads(load_fixture("vmoto_bind_device.json"))
-
-    aioclient_mock.post(
-        f"{BASE_URL}/userBind/bindDevice/{MOCK_DEVICE_NO}", json=res_mock
-    )
-    assert await api.bind_device(MOCK_DEVICE_NO) == res_mock
-
-    # Unbind device
-    res_mock = json.loads(load_fixture("vmoto_unbind_device.json"))
-
-    aioclient_mock.post(
-        f"{BASE_URL}/userBind/unbindDevice/{MOCK_DEVICE_NO}", json=res_mock
-    )
-    assert await api.unbind_device(MOCK_DEVICE_NO) == res_mock
+# Credentials
 
 
 def test_api_raises_value_error_without_credentials():
@@ -103,44 +45,236 @@ def test_api_raises_value_error_without_credentials():
         VmotoAPI(session)
 
 
-@pytest.mark.asyncio
-async def test_email_api(hass, aioclient_mock):
-    """Test email-based API methods."""
-    api = VmotoAPI(
-        async_get_clientsession(hass),
-        email="test@example.com",
+# Headers and temp token
+
+
+def test_headers_match_the_official_app():
+    headers = make_email_api(None, MOCK_API_TOKEN)._get_headers(True)
+
+    assert headers["content-type"] == "application/json"
+    assert headers["version"] == "2.0.0"
+    assert headers["user-agent"].startswith("Dart/")
+
+
+def test_token_is_sent_verbatim():
+    api = make_email_api(None, MOCK_API_TOKEN)
+
+    assert api._get_headers(True)["authorization"] == MOCK_API_TOKEN
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "timezone", "expected"),
+    [
+        (
+            {"email": "user@example.com"},
+            "3600",
+            "5479684CEEFB817F1BC9C7FA0F39A3E5",
+        ),
+        (
+            {"email": "user@example.com"},
+            "28800",
+            "A81301D2416CBFDD33C2B7A6E09C7EDF",
+        ),
+        (
+            {"phone_prefix": 34, "phone_number": "666666666"},
+            "3600",
+            "0A40240D707C6AFB84C5DEBB8F2F0BD4",
+        ),
+    ],
+)
+def test_temp_token_matches_the_official_app(monkeypatch, kwargs, timezone, expected):
+    """The formula was verified against captures from the official app.
+
+    The accounts are mock ones, so the expected values were recomputed with it.
+    """
+    monkeypatch.setattr(
+        "custom_components.super_soco_custom.vmoto_api.TIMEZONE", timezone
     )
 
-    # Temp token with email
-    token = api._get_temp_token()
-    assert isinstance(token, str) and len(token) == 32
+    assert VmotoAPI(None, **kwargs)._get_temp_token() == expected
 
-    # get_login_code with email → calls get_email_login_code
+
+# Login
+
+
+@pytest.mark.asyncio
+async def test_phone_login_code_sends_string_phone_code():
+    """The API validates parameters: the phone code must be a string, like the app's."""
+    session = RecordingSession([{"status": 200, "data": ""}])
+    api = VmotoAPI(session, phone_prefix=34, phone_number="666666666")
+
+    await api.get_login_code()
+
+    assert session.calls[0]["url"].endswith("/index/sendLoginCode")
+    assert session.calls[0]["json"] == {"phoneCode": "34", "phone": "666666666"}
+
+
+@pytest.mark.asyncio
+async def test_login_extracts_token():
+    session = RecordingSession([{"status": 200, "data": {"token": MOCK_API_TOKEN}}])
+    api = make_email_api(session)
+
+    await api.email_login("123456")
+
+    assert api.get_token() == MOCK_API_TOKEN
+
+
+@pytest.mark.asyncio
+async def test_login_without_token_raises():
+    session = RecordingSession([{"status": 200, "data": {"first": 0}}])
+    api = make_email_api(session)
+
+    with pytest.raises(ValueError):
+        await api.email_login("123456")
+
+
+@pytest.mark.asyncio
+async def test_email_login_flow(hass, aioclient_mock):
+    """Email accounts use the email endpoints, and login delegates to them."""
+    api = make_email_api(async_get_clientsession(hass))
+
     res_mock = json.loads(load_fixture("vmoto_login_code.json"))
     aioclient_mock.post(f"{BASE_URL}/index/sendEmailLoginCode", json=res_mock)
     assert await api.get_login_code() == res_mock
 
-    # email_login
     res_mock = json.loads(load_fixture("vmoto_login.json"))
     aioclient_mock.post(f"{BASE_URL}/index/emailLoginByCode", json=res_mock)
-    result = await api.email_login(MOCK_VMOTO_CONFIG[CONF_LOGIN_CODE])
-    assert result == res_mock
-    # token extracted from login response
+    assert await api.login(MOCK_VMOTO_CONFIG[CONF_LOGIN_CODE]) == res_mock
     assert api.get_token() is not None
 
-    # login with email → delegates to email_login
-    res_mock2 = json.loads(load_fixture("vmoto_login.json"))
-    aioclient_mock.post(f"{BASE_URL}/index/emailLoginByCode", json=res_mock2)
-    result2 = await api.login(MOCK_VMOTO_CONFIG[CONF_LOGIN_CODE])
-    assert result2 == res_mock2
+
+# Requests
 
 
 @pytest.mark.asyncio
-async def test_api_wrapper_raises_on_error_status(hass, make_fake_session):
-    """_api_wrapper raises when the JSON body reports a non-success status."""
-    error_payload = {"status": 400, "success": False, "message": "Error", "data": None}
-    session = make_fake_session([(error_payload, 200)])
-    api = VmotoAPI(session, phone_prefix=34, phone_number="123456789")
+async def test_phone_api_endpoints(hass, aioclient_mock):
+    """Each method calls its endpoint and returns the response."""
+    api = VmotoAPI(
+        async_get_clientsession(hass),
+        MOCK_VMOTO_CONFIG[CONF_PHONE_PREFIX],
+        MOCK_VMOTO_CONFIG[CONF_PHONE_NUMBER],
+    )
 
-    with pytest.raises(Exception):
+    res_mock = json.loads(load_fixture("vmoto_login_code.json"))
+    aioclient_mock.post(f"{BASE_URL}/index/sendLoginCode", json=res_mock)
+    assert await api.get_login_code() == res_mock
+
+    res_mock = json.loads(load_fixture("vmoto_login.json"))
+    aioclient_mock.post(f"{BASE_URL}/index/loginByCode", json=res_mock)
+    assert await api.login(MOCK_VMOTO_CONFIG[CONF_LOGIN_CODE]) == res_mock
+
+    res_mock = json.loads(load_fixture("vmoto_tracking_history_list.json"))
+    aioclient_mock.post(f"{BASE_URL}/runTrail/list", json=res_mock)
+    assert (
+        await api.get_tracking_history_list(MOCK_USER_ID, MOCK_DEVICE_NO, 1, 1)
+        == res_mock
+    )
+
+    res_mock = json.loads(load_fixture("vmoto_warning_list.json"))
+    aioclient_mock.post(
+        f"{BASE_URL}/deviceWarn/findDeviceWarnPageByUserId", json=res_mock
+    )
+    assert await api.get_warning_list(MOCK_USER_ID, 1, 1) == res_mock
+
+    res_mock = json.loads(load_fixture("vmoto_user_privacy.json"))
+    aioclient_mock.post(f"{BASE_URL}/user/setUserPrivacy", json=res_mock)
+    assert await api.set_user_privacy(MOCK_USER_ID, True, False) == res_mock
+
+    res_mock = json.loads(load_fixture("vmoto_switch_power.json"))
+    aioclient_mock.post(f"{BASE_URL}/device/click/{MOCK_DEVICE_NO}", json=res_mock)
+    assert await api.switch_power(MOCK_DEVICE_NO) == res_mock
+
+    res_mock = json.loads(load_fixture("vmoto_bind_device.json"))
+    aioclient_mock.post(
+        f"{BASE_URL}/userBind/bindDevice/{MOCK_DEVICE_NO}", json=res_mock
+    )
+    assert await api.bind_device(MOCK_DEVICE_NO) == res_mock
+
+    res_mock = json.loads(load_fixture("vmoto_unbind_device.json"))
+    aioclient_mock.post(
+        f"{BASE_URL}/userBind/unbindDevice/{MOCK_DEVICE_NO}", json=res_mock
+    )
+    assert await api.unbind_device(MOCK_DEVICE_NO) == res_mock
+
+
+@pytest.mark.asyncio
+async def test_get_user_requests_only_user_info():
+    session = RecordingSession([MOCK_NEW_INDEX])
+    api = make_email_api(session, MOCK_API_TOKEN)
+
+    assert await api.get_user() == MOCK_NEW_INDEX
+    assert len(session.calls) == 1
+    assert session.calls[0]["url"] == f"{BASE_URL}/user/newindex"
+    assert session.calls[0]["json"] == {}
+
+
+@pytest.mark.asyncio
+async def test_get_device_requests_only_device_data():
+    session = RecordingSession([MOCK_DEVICE])
+    api = make_email_api(session, MOCK_API_TOKEN)
+
+    assert await api.get_device() == MOCK_DEVICE
+    assert len(session.calls) == 1
+    assert session.calls[0]["url"] == f"{BASE_URL}/user/indexRealTime"
+    assert session.calls[0]["json"] == {}
+
+
+@pytest.mark.asyncio
+async def test_get_bind_list():
+    session = RecordingSession([{"status": 200, "data": []}])
+    api = make_email_api(session, MOCK_API_TOKEN)
+
+    assert (await api.get_bind_list())["data"] == []
+    assert session.calls[0]["url"] == f"{BASE_URL}/userBind/bindList"
+    assert session.calls[0]["json"] == {}
+
+
+@pytest.mark.asyncio
+async def test_tracking_history_sends_time_range():
+    session = RecordingSession([{"status": 200, "data": {"data": []}}])
+    api = make_email_api(session, MOCK_API_TOKEN)
+
+    await api.get_tracking_history_list(1, "IMEI", 1, 1)
+    body = session.calls[0]["json"]
+    assert body["endTime"] - body["startTime"] == 31 * 24 * 3600 * 1000
+
+    session = RecordingSession([{"status": 200, "data": {"data": []}}])
+    api = make_email_api(session, MOCK_API_TOKEN)
+    await api.get_tracking_history_list(1, "IMEI", 1, 1, 1000, 2000)
+    assert session.calls[0]["json"]["startTime"] == 1000
+    assert session.calls[0]["json"]["endTime"] == 2000
+
+
+# Errors
+
+
+@pytest.mark.asyncio
+async def test_error_status_raises_without_retrying():
+    session = RecordingSession([{"status": 999}])
+    api = make_email_api(session, MOCK_API_TOKEN)
+
+    with pytest.raises(aiohttp.ClientResponseError) as err:
+        await api.set_user_privacy(1, True, True)
+
+    assert err.value.status == 999
+    assert len(session.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_invalid_token_status_raises_client_auth_error():
+    session = RecordingSession([{"status": 2004, "message": "Logged out"}])
+    api = make_email_api(session, MOCK_API_TOKEN)
+
+    with pytest.raises(ClientAuthError):
         await api.get_user()
+
+
+@pytest.mark.asyncio
+async def test_non_numeric_status_is_reported_as_500():
+    session = RecordingSession([{"status": "error"}])
+    api = make_email_api(session, MOCK_API_TOKEN)
+
+    with pytest.raises(aiohttp.ClientResponseError) as err:
+        await api.set_user_privacy(1, True, True)
+
+    assert err.value.status == 500

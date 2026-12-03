@@ -54,12 +54,12 @@ The options menu also lets you **unbind the vehicle** from your account. Doing s
 - Current course in degrees
 - Current course in 8-point wind rose
 - Current distance from home\* with direction of travel (stationary/towards/away from/arrived)
-- Current trip distance
 - Current GSM signal strength\*
 - Current GPS accuracy\*
 - Last GPS fix time
 - Last warning time\* with title and content
 - Last trip time*, distance* and average speed\* (requires native tracking history to be enabled; updates every 10 minutes at most)
+- Today's distance
 - Image URL for the vehicle
 - Vehicle IMEI
 - Vehicle VIN (frame number)

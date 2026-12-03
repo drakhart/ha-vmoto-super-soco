@@ -116,6 +116,12 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) ->
 
         hass.config_entries.async_update_entry(config_entry, data=new, version=3)
 
+    if config_entry.version == 3:
+        new = {**config_entry.data}
+        new[CONF_TOKEN] = None
+
+        hass.config_entries.async_update_entry(config_entry, data=new, version=4)
+
     _LOGGER.info("Migration to version %s successful", config_entry.version)
 
     return True

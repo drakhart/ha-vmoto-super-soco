@@ -181,8 +181,8 @@
             "speed": {
                 "name": "Speed"
             },
-            "trip_distance": {
-                "name": "Trip Distance"
+            "today_distance": {
+                "name": "Today's Distance"
             },
             "vin": {
                 "name": "VIN"

@@ -24,7 +24,7 @@ PLATFORMS = [
 
 # General
 API_GEO_PRECISION = 4  # 4 decimals = 11.1 meters
-CONFIG_FLOW_VERSION = 3
+CONFIG_FLOW_VERSION = 4
 COURSE_ROUNDING_DECIMALS = 2
 DISTANCE_ROUNDING_DECIMALS = 2
 GPS_MAX_ACCURACY = 15  # It goes from 0 to 15
@@ -92,7 +92,6 @@ DATA_CONTENT = "content"
 DATA_COURSE = "course"
 DATA_CREATE_TIME = "createTime"
 DATA_DATA = "data"
-DATA_DEVICE = "device"
 DATA_DEVICE_NO = "deviceNo"
 DATA_DIR_OF_TRAVEL = "dir_of_travel"
 DATA_DISPLAY_NAME = "display_name"
@@ -118,7 +117,7 @@ DATA_LAST_WARNING_TIME = "lastWarningTime"
 DATA_LAST_WARNING_TITLE = "lastWarningTitle"
 DATA_LATITUDE = "latitude"
 DATA_LONGITUDE = "longitude"
-DATA_MODEL_NAME = "carModelName"
+DATA_MODEL_NAME = "carName"
 DATA_NATIVE_PUSH_NOTIFICATIONS = "isWarnPush"
 DATA_NATIVE_TRACKING_HISTORY = "historyLocusSwitch"
 DATA_POWER_STATUS = "powerStatus"
@@ -138,13 +137,11 @@ DATA_REVERSE_GEOCODING_STATE = "state"
 DATA_REVERSE_GEOCODING_STATE_DISTRICT = "state_district"
 DATA_REVERSE_GEOCODING_VILLAGE = "village"
 DATA_SIGNAL_STRENGTH = "gsm"
-DATA_SPEED = "sleep"  # Intended typo
+DATA_SPEED = "speed"
 DATA_TITLE = "title"
-DATA_TRIP_DISTANCE = "mileages"
-DATA_USER = "user"
-DATA_USER_BIND_DEVICE = "userBindDevice"
+DATA_TODAY_DISTANCE = "todayCycling"
 DATA_USER_ID = "userId"
-DATA_VEHICLE_IMAGE_URL = "fileUrl"
+DATA_VEHICLE_IMAGE_URL = "vehicleImg"
 DATA_VIN = "carFrameNumber"
 DATA_WIND_ROSE_COURSE = "wind_rose_course"
 
@@ -350,8 +347,8 @@ SENSORS = [
         None,
     ),
     (
-        "trip_distance",
-        DATA_TRIP_DISTANCE,
+        "today_distance",
+        DATA_TODAY_DISTANCE,
         UnitOfLength.KILOMETERS,
         "mdi:map-marker-distance",
         SensorDeviceClass.DISTANCE,

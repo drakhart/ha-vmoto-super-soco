@@ -1,29 +1,10 @@
 {
   "status": "200",
   "data": {
-    "device": {
-      "deviceNo": "1234567890123456",
-      "ecuElec": 100,
-      "endurance": 30,
-      "gps": 12,
-      "gsm": 2,
-      "historyLocusSwitch": 1,
-      "isWarnPush": 0,
-      "lastGpsTime": 1665146879908,
-      "latitude": 41.390205,
-      "longitude": 2.154007,
-      "mileages": 0,
-      "nowElec": 43,
-      "powerStatus": 0,
-      "sleep": 0
-    },
-    "user": {
-      "userId": "1234"
-    },
-    "userBindDevice": {
-      "carModelName": "TCMAX",
-      "fileUrl": "http://test.com/TCMAX.png",
-      "carFrameNumber": "LYSTCM123M1234567"
-    }
+    "userId": "1234",
+    "carName": "TCMAX",
+    "carFrameNumber": "LYSTCM123M1234567",
+    "deviceNo": "1234567890123456",
+    "vehicleImg": "http://test.com/TCMAX.png"
   }
 }

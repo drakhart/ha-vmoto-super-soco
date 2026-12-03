@@ -209,11 +209,13 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
                 return cast("FlowResult", self.async_abort(reason="reauth_successful"))
 
-            # Check whether a device is bound before creating the entry
+            # Check whether a device is bound before creating the entry. This does
+            # not use user/newindex: the API rejects a repeated request, and the
+            # coordinator requests it right after the entry is created.
             try:
                 client = self._get_vmoto_client()
-                user_res = await client.get_user()
-                if not (user_res.get("data") or {}).get("device"):
+                bind_res = await client.get_bind_list()
+                if not bind_res.get("data"):
                     return await self.async_step_bind_device()
             except Exception:
                 pass  # If the check fails, proceed; the coordinator will surface the error

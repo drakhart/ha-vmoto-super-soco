@@ -1,6 +1,5 @@
 import hashlib
 import logging
-import re
 import time
 
 import aiohttp
@@ -13,37 +12,23 @@ __license__ = "MIT"
 
 _LOGGER = logging.getLogger(__name__)
 
-BASE_URL = "https://app.vmotosoco-service.com/app/v1"
-# Host used by the Vmoto 2.0 app; only used as a fallback for real-time data
-NEW_BASE_URL = "https://vmapp.supersoco.com/app/v1"
-EMAIL_PHONE_PREFIX = "86"
-JWT_PREFIX = "Quanjun "
+APP_VERSION = "2.0.0"
+BASE_URL = "https://vmapp.supersoco.com/app/v1"
+EMAIL_PHONE_PREFIX = "1"
 LANGUAGE = "en"
-TEMPTOKEN_SALT = "QJ"
+STATUS_TOKEN_INVALID = 2004
+TEMPTOKEN_SALT = "VMOTO2026"
 TIMEOUT = 30
 TIMEZONE = "0"
 TIMEZONE_NAME = "GMT"
-
-# Statuses the API returns when it does not accept the authorization header.
-# Both may mean "wrong header format" rather than "expired token", so the
-# request is retried once with the other format before giving up.
-AUTH_REJECTED_STATUSES = (400, 2004)
+USER_AGENT = "Dart/3.13 (dart:io)"
 
 # Since Vmoto 2.0, runTrail/list answers 999 "System Error" without a time
 # range. The integration only reads the latest trip, so a 31-day window is
-# enough; callers needing older history can pass their own range.
+# enough.
 TRACKING_HISTORY_DEFAULT_RANGE_MS = 31 * 24 * 3600 * 1000
 
-# Keys that may hold the token when the login response data is an object
-TOKEN_KEYS = ("token", "accessToken", "access_token")
-
-# Tokens issued by the old API are JWTs and must be sent with JWT_PREFIX;
-# Vmoto 2.0 tokens are opaque and must be sent raw.
-JWT_PATTERN = re.compile(r"^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$")
-
-
-def _is_jwt(token: str | None) -> bool:
-    return bool(token) and bool(JWT_PATTERN.match(token))
+TOKEN_KEY = "token"
 
 
 def _status_code(value) -> int:
@@ -51,6 +36,10 @@ def _status_code(value) -> int:
         return int(value)
     except (TypeError, ValueError):
         return 500
+
+
+class ClientAuthError(aiohttp.ClientError):
+    """The API rejected the token: the user has to log in again."""
 
 
 class VmotoAPI:
@@ -71,29 +60,13 @@ class VmotoAPI:
         self._phone_prefix = phone_prefix
         self._phone_number = phone_number
         self._email = email
-        self._token: str | None = None
-        self._use_jwt_prefix = False
-        self._set_token(token)
+        self._token: str | None = str(token).strip() if token else None
 
-    def _set_token(self, token: str | None) -> None:
-        """Store a token and pick the authorization format that matches it."""
-        if token is None:
-            self._token = None
-            self._use_jwt_prefix = False
-            return
-
-        token = str(token).strip()
-        if token.startswith(JWT_PREFIX):
-            token = token[len(JWT_PREFIX) :]
-
-        self._token = token
-        self._use_jwt_prefix = _is_jwt(token)
-
-    async def _api_call(self, url: str, headers: dict, data: dict) -> dict:
+    async def _api_wrapper(self, url: str, headers: dict, data: dict) -> dict:
         async with timeout(TIMEOUT):
             res = await self._session.post(url, headers=headers, json=data)
             res.raise_for_status()
-            res_json = await res.json()
+            res_json = await res.json(content_type=None)
 
             if res_json.get("status") not in ("200", 200):
                 _LOGGER.debug(
@@ -102,73 +75,43 @@ class VmotoAPI:
                     res_json.get("status"),
                     res_json.get("message"),
                 )
-                res.status = _status_code(res_json.get("status"))
+                status = _status_code(res_json.get("status"))
+                if status == STATUS_TOKEN_INVALID:
+                    raise ClientAuthError(res_json.get("message"))
+
+                res.status = status
                 res.raise_for_status()
 
             return res_json
 
-    async def _api_wrapper(self, url: str, headers: dict, data: dict) -> dict:
-        if "authorization" not in headers:
-            return await self._api_call(url, headers, data)
-
-        try:
-            return await self._api_call(url, headers, data)
-        except aiohttp.ClientResponseError as error:
-            if error.status not in AUTH_REJECTED_STATUSES:
-                raise
-            first_error = error
-
-        # Authorization refused: retry once with the other header format, and
-        # only keep that format if the retry succeeds.
-        self._use_jwt_prefix = not self._use_jwt_prefix
-        try:
-            res = await self._api_call(url, self._get_headers(True), data)
-        except aiohttp.ClientResponseError:
-            self._use_jwt_prefix = not self._use_jwt_prefix
-            raise first_error from None
-
-        _LOGGER.debug(
-            "Vmoto accepted the %s authorization format",
-            "prefixed" if self._use_jwt_prefix else "raw",
-        )
-
-        return res
-
     def _extract_token(self, res: dict) -> str:
-        data = res.get("data", "")
+        data = res.get("data")
         token = ""
 
-        if isinstance(data, dict):
-            # Vmoto 2.0: {"token": "...", "first": 0}
-            for key in TOKEN_KEYS:
-                if data.get(key):
-                    token = str(data[key])
-                    break
-        elif data:
-            # Old API: "Quanjun <jwt>"
-            token = str(data)
+        if isinstance(data, dict) and data.get(TOKEN_KEY):
+            token = str(data[TOKEN_KEY]).strip()
 
         if not token:
             raise ValueError("No token found in the Vmoto login response")
 
-        self._set_token(token)
+        self._token = token
 
-        return self._token
+        return token
 
     def _get_headers(self, authz: bool) -> dict:
         headers = {
-            "content-type": "application/json; charset=utf-8",
+            "content-type": "application/json",
             "language": LANGUAGE,
             "timezone": TIMEZONE,
             "timezonename": TIMEZONE_NAME,
+            "user-agent": USER_AGENT,
+            "version": APP_VERSION,
         }
 
         if authz:
             token = self.get_token()
             if token is not None:
-                headers["authorization"] = (
-                    f"{JWT_PREFIX}{token}" if self._use_jwt_prefix else token
-                )
+                headers["authorization"] = token
         else:
             headers["temptoken"] = self._get_temp_token()
 
@@ -192,6 +135,12 @@ class VmotoAPI:
         data = {}
 
         return await self._api_wrapper(url, headers, data)
+
+    async def get_bind_list(self) -> dict:
+        url = f"{BASE_URL}/userBind/bindList"
+        headers = self._get_headers(True)
+
+        return await self._api_wrapper(url, headers, {})
 
     async def email_login(self, login_code: str) -> dict:
         url = f"{BASE_URL}/index/emailLoginByCode"
@@ -223,10 +172,10 @@ class VmotoAPI:
         return await self.get_phone_login_code()
 
     async def get_phone_login_code(self) -> dict:
-        url = f"{BASE_URL}/index/sendLogin4Code"
+        url = f"{BASE_URL}/index/sendLoginCode"
         headers = self._get_headers(False)
         data = {
-            "phoneCode": self._phone_prefix,
+            "phoneCode": str(self._phone_prefix),
             "phone": self._phone_number,
         }
 
@@ -260,74 +209,17 @@ class VmotoAPI:
 
         return await self._api_wrapper(url, headers, data)
 
+    async def get_device(self) -> dict:
+        url = f"{BASE_URL}/user/indexRealTime"
+        headers = self._get_headers(True)
+
+        return await self._api_wrapper(url, headers, {})
+
     async def get_user(self) -> dict:
-        """Return user, vehicle and real-time device data.
+        url = f"{BASE_URL}/user/newindex"
+        headers = self._get_headers(True)
 
-        Since Vmoto 2.0, `user/newindex` only returns vehicle/binding info and the
-        device state (battery, GPS, power...) moved to `user/indexRealTime`. Both
-        responses are merged into the legacy user/device/userBindDevice layout so
-        the coordinator keeps working unchanged.
-        """
-        res = await self._api_wrapper(
-            f"{BASE_URL}/user/newindex", self._get_headers(True), {}
-        )
-        info = res.get("data") or {}
-
-        # Legacy payload: nothing to adapt
-        if "device" in info and "user" in info:
-            return res
-
-        user_id = info.get("userId")
-        device_no = info.get("deviceNo")
-        if not user_id or not device_no:
-            raise ValueError(
-                "Vmoto user/newindex returned no userId or deviceNo "
-                f"(keys: {sorted(info)})"
-            )
-
-        realtime = await self._get_realtime(user_id, device_no)
-
-        device = dict(realtime)
-        device.setdefault("deviceNo", device_no)
-        # No longer provided by the API: report them as unknown, not as zero
-        device.setdefault("sleep", None)  # Speed (intended typo, see const.py)
-        device.setdefault("mileages", None)  # Current trip distance
-
-        return {
-            **res,
-            "data": {
-                "user": {"userId": user_id},
-                "device": device,
-                "userBindDevice": {
-                    "carModelName": info.get("carName") or info.get("carType"),
-                    "fileUrl": info.get("vehicleImg"),
-                    "carFrameNumber": info.get("carFrameNumber"),
-                },
-            },
-        }
-
-    async def _get_realtime(self, user_id: int, device_no: str) -> dict:
-        """Read the device state, falling back to the Vmoto 2.0 host if needed."""
-        data = {"userId": user_id, "deviceNo": device_no}
-        errors: list[Exception] = []
-
-        for base_url in (BASE_URL, NEW_BASE_URL):
-            try:
-                res = await self._api_wrapper(
-                    f"{base_url}/user/indexRealTime", self._get_headers(True), data
-                )
-                return res.get("data") or {}
-            except aiohttp.ClientResponseError as error:
-                # Authorization problems are not host-specific
-                if error.status in AUTH_REJECTED_STATUSES:
-                    raise
-                errors.append(error)
-            except (aiohttp.ClientError, TimeoutError) as error:
-                errors.append(error)
-
-            _LOGGER.debug("Vmoto indexRealTime failed on %s: %s", base_url, errors[-1])
-
-        raise errors[-1]
+        return await self._api_wrapper(url, headers, {})
 
     async def get_warning_list(
         self, user_id: int, page_num: int = 1, page_size: int = 20
@@ -351,7 +243,7 @@ class VmotoAPI:
         url = f"{BASE_URL}/index/loginByCode"
         headers = self._get_headers(False)
         data = {
-            "phoneCode": self._phone_prefix,
+            "phoneCode": str(self._phone_prefix),
             "userAccount": self._phone_number,
             "loginCode": login_code,
         }
