@@ -47,7 +47,7 @@ The options menu also lets you **unbind the vehicle** from your account. Doing s
 - Battery percentage
 - Estimated range
 - ECU battery percentage
-- Current speed
+- Current speed (calculated from GPS)
 - Current location\* (device tracker)
 - Current location via reverse geocoding\* (from [Open Street Map][openstreetmap], disabled by default)
 - Current altitude (from [Open Topo Data][opentopodata])
@@ -58,8 +58,7 @@ The options menu also lets you **unbind the vehicle** from your account. Doing s
 - Current GPS accuracy\*
 - Last GPS fix time
 - Last warning time\* with title and content
-- Last trip time*, distance* and average speed\* (requires native tracking history to be enabled; updates every 10 minutes at most)
-- Today's distance
+- Today's distance, average speed, max speed and ride time (as per Vmoto's server day; may require native tracking history to be enabled)
 - Image URL for the vehicle
 - Vehicle IMEI
 - Vehicle VIN (frame number)

@@ -34,7 +34,7 @@ async def test_setup_reload_and_unload_entry(
     bypass_get_mapzen,
     bypass_vmoto_get_user,
     bypass_vmoto_get_device,
-    bypass_vmoto_get_tracking_history_list,
+    bypass_vmoto_get_run_day_statistics,
     bypass_vmoto_get_warning_list,
 ):
     """Test entry setup and unload."""

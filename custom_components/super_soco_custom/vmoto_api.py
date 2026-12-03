@@ -1,6 +1,5 @@
 import hashlib
 import logging
-import time
 
 import aiohttp
 from asyncio import timeout
@@ -21,14 +20,8 @@ TEMPTOKEN_SALT = "VMOTO2026"
 TIMEOUT = 30
 TIMEZONE = "0"
 TIMEZONE_NAME = "GMT"
-USER_AGENT = "Dart/3.13 (dart:io)"
-
-# Since Vmoto 2.0, runTrail/list answers 999 "System Error" without a time
-# range. The integration only reads the latest trip, so a 31-day window is
-# enough.
-TRACKING_HISTORY_DEFAULT_RANGE_MS = 31 * 24 * 3600 * 1000
-
 TOKEN_KEY = "token"
+USER_AGENT = "Dart/3.13 (dart:io)"
 
 
 def _status_code(value) -> int:
@@ -184,30 +177,11 @@ class VmotoAPI:
     def get_token(self) -> str | None:
         return self._token
 
-    async def get_tracking_history_list(
-        self,
-        user_id: int,
-        device_no: str,
-        page_num: int = 1,
-        page_size: int = 20,
-        start_time_ms: int | None = None,
-        end_time_ms: int | None = None,
-    ) -> dict:
-        end_time_ms = end_time_ms or int(time.time() * 1000)
-        start_time_ms = start_time_ms or end_time_ms - TRACKING_HISTORY_DEFAULT_RANGE_MS
-
-        url = f"{BASE_URL}/runTrail/list"
+    async def get_run_day_statistics(self) -> dict:
+        url = f"{BASE_URL}/runStatistics/userRunDayStatistics"
         headers = self._get_headers(True)
-        data = {
-            "userId": user_id,
-            "deviceNo": device_no,
-            "pageNum": page_num,
-            "pageSize": page_size,
-            "startTime": start_time_ms,
-            "endTime": end_time_ms,
-        }
 
-        return await self._api_wrapper(url, headers, data)
+        return await self._api_wrapper(url, headers, {})
 
     async def get_device(self) -> dict:
         url = f"{BASE_URL}/user/indexRealTime"

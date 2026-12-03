@@ -1,6 +1,8 @@
 import logging
+import time
 from asyncio import gather, sleep
-from datetime import datetime, timedelta
+from collections import deque
+from datetime import timedelta
 from typing import NoReturn
 
 from aiohttp import ClientResponseError
@@ -28,17 +30,6 @@ from .const import (
     DATA_ESTIMATED_RANGE,
     DATA_GPS_ACCURACY,
     DATA_LAST_GPS_TIME,
-    DATA_LAST_TRIP_AVG_SPEED,
-    DATA_LAST_TRIP_BEGIN_LATITUDE,
-    DATA_LAST_TRIP_BEGIN_LONGITUDE,
-    DATA_LAST_TRIP_BEGIN_TIME,
-    DATA_LAST_TRIP_END_LATITUDE,
-    DATA_LAST_TRIP_END_LONGITUDE,
-    DATA_LAST_TRIP_END_TIME,
-    DATA_LAST_TRIP_MILEAGE,
-    DATA_LAST_TRIP_MINUTES,
-    DATA_LAST_TRIP_RIDE_DISTANCE,
-    DATA_LAST_TRIP_RIDE_TIME,
     DATA_LAST_WARNING_MESSAGE,
     DATA_LAST_WARNING_TIME,
     DATA_LAST_WARNING_TITLE,
@@ -66,14 +57,17 @@ from .const import (
     DATA_SIGNAL_STRENGTH,
     DATA_SPEED,
     DATA_TITLE,
+    DATA_TODAY_AVG_SPEED,
     DATA_TODAY_DISTANCE,
+    DATA_TODAY_MAX_SPEED,
+    DATA_TODAY_RIDE_TIME,
     DATA_USER_ID,
     DATA_VEHICLE_IMAGE_URL,
     DATA_VIN,
     DATA_WIND_ROSE_COURSE,
     DEFAULT_ENABLE_ALTITUDE_ENTITY,
-    DEFAULT_ENABLE_LAST_TRIP_ENTITIES,
     DEFAULT_ENABLE_LAST_WARNING_ENTITY,
+    DEFAULT_ENABLE_TODAY_STATISTICS_ENTITIES,
     DEFAULT_ENABLE_REVERSE_GEOCODING_ENTITY,
     DEFAULT_FLOAT,
     DEFAULT_INTEGER,
@@ -87,17 +81,21 @@ from .const import (
     GPS_MAX_ACCURACY,
     HOME_ZONE,
     KM_IN_A_M,
-    LAST_TRIP_CACHE_SECONDS,
-    MINUTES_IN_AN_HOUR,
     OPT_ENABLE_ALTITUDE_ENTITY,
-    OPT_ENABLE_LAST_TRIP_ENTITIES,
     OPT_ENABLE_LAST_WARNING_ENTITY,
+    OPT_ENABLE_TODAY_STATISTICS_ENTITIES,
     OPT_ENABLE_REVERSE_GEOCODING_ENTITY,
     OPT_UPDATE_INTERVAL,
     POWER_OFF_DISTANCE_THRESHOLD_METERS,
     POWER_ON_UPDATE_SECONDS,
+    RUN_STATISTICS_CACHE_SECONDS,
     SECONDS_IN_A_MINUTE,
+    MILLISECONDS_IN_A_SECOND,
     SIGNAL_MAX_STRENGTH,
+    SPEED_AVERAGED_SAMPLES,
+    SPEED_MAX_GPS_GAP_SECONDS,
+    SPEED_MAX_KMH,
+    SPEED_MIN_KMH,
     SWITCH_REFRESH_SLEEP_SECONDS,
 )
 from .helpers import (
@@ -136,10 +134,14 @@ class VmotoDataUpdateCoordinator(DataUpdateCoordinator):
             )
         )
         self._is_powered_on = False
-        self._last_trip_timestamp = None
+        self._was_powered_on = False
         self._user_id: int | None = None
         self._device_no: str | None = None
         self._user_data: dict | None = None
+        self._last_run_statistics_timestamp: float | None = None
+        self._last_gps_fix: tuple[int, float, float] | None = None
+        self._speed_samples: deque[float] = deque(maxlen=SPEED_AVERAGED_SAMPLES)
+        self._speed: float | None = None
 
         _LOGGER.debug(
             "Setting initial update interval: %i minute(s)",
@@ -166,7 +168,7 @@ class VmotoDataUpdateCoordinator(DataUpdateCoordinator):
                 float(data.get(DATA_LATITUDE, DEFAULT_INTEGER)),
                 float(data.get(DATA_LONGITUDE, DEFAULT_INTEGER)),
             ),
-            self._get_last_trip_data(),
+            self._get_run_statistics_data(),
             self._get_last_warning_data(),
             self._get_reverse_geocoding_data(
                 float(data.get(DATA_LATITUDE, DEFAULT_INTEGER)),
@@ -318,146 +320,122 @@ class VmotoDataUpdateCoordinator(DataUpdateCoordinator):
 
         return data
 
-    async def _get_last_trip_data(self) -> dict:
+    async def _get_run_statistics_data(self) -> dict:
+        keys = (
+            DATA_TODAY_AVG_SPEED,
+            DATA_TODAY_DISTANCE,
+            DATA_TODAY_MAX_SPEED,
+            DATA_TODAY_RIDE_TIME,
+        )
+
         if not self._config_entry.options.get(
-            OPT_ENABLE_LAST_TRIP_ENTITIES, DEFAULT_ENABLE_LAST_TRIP_ENTITIES
+            OPT_ENABLE_TODAY_STATISTICS_ENTITIES,
+            DEFAULT_ENABLE_TODAY_STATISTICS_ENTITIES,
         ):
-            _LOGGER.debug("Last trip entities are disabled")
-            return {
-                DATA_LAST_TRIP_RIDE_DISTANCE: STATE_UNAVAILABLE,
-                DATA_LAST_TRIP_RIDE_TIME: STATE_UNAVAILABLE,
-                DATA_LAST_TRIP_AVG_SPEED: STATE_UNAVAILABLE,
-            }
+            _LOGGER.debug("Today statistics entities are disabled")
+            return dict.fromkeys(keys, STATE_UNAVAILABLE)
 
-        timestamp = datetime.now().timestamp()
-        data = {
-            DATA_LAST_TRIP_BEGIN_TIME: self._last_data.get(
-                DATA_LAST_TRIP_BEGIN_TIME, STATE_UNKNOWN
-            ),
-            DATA_LAST_TRIP_BEGIN_LATITUDE: self._last_data.get(
-                DATA_LAST_TRIP_BEGIN_LATITUDE, STATE_UNKNOWN
-            ),
-            DATA_LAST_TRIP_BEGIN_LONGITUDE: self._last_data.get(
-                DATA_LAST_TRIP_BEGIN_LONGITUDE, STATE_UNKNOWN
-            ),
-            DATA_LAST_TRIP_END_TIME: self._last_data.get(
-                DATA_LAST_TRIP_END_TIME, STATE_UNKNOWN
-            ),
-            DATA_LAST_TRIP_END_LATITUDE: self._last_data.get(
-                DATA_LAST_TRIP_END_LATITUDE, STATE_UNKNOWN
-            ),
-            DATA_LAST_TRIP_END_LONGITUDE: self._last_data.get(
-                DATA_LAST_TRIP_END_LONGITUDE, STATE_UNKNOWN
-            ),
-            DATA_LAST_TRIP_RIDE_DISTANCE: self._last_data.get(
-                DATA_LAST_TRIP_RIDE_DISTANCE, STATE_UNKNOWN
-            ),
-            DATA_LAST_TRIP_RIDE_TIME: self._last_data.get(
-                DATA_LAST_TRIP_RIDE_TIME, STATE_UNKNOWN
-            ),
-            DATA_LAST_TRIP_AVG_SPEED: self._last_data.get(
-                DATA_LAST_TRIP_AVG_SPEED, STATE_UNKNOWN
-            ),
-        }
+        data = {key: self._last_data.get(key) for key in keys}
 
-        # Request data when no cache exists, cache is stale, or vehicle is powered off
+        now = time.monotonic()
+        powered_off_now = self._was_powered_on and not self._is_powered_on
+        self._was_powered_on = bool(self._is_powered_on)
+
+        # Statistics only change while riding, so poll them sparingly while
+        # powered on and once more right after powering off
         if (
-            not self._last_data
-            or self._last_data.get(DATA_LAST_TRIP_RIDE_DISTANCE) == STATE_UNAVAILABLE
-            or self._last_data.get(DATA_LAST_TRIP_RIDE_DISTANCE) == STATE_UNKNOWN
-            or (
+            self._last_run_statistics_timestamp is not None
+            and not powered_off_now
+            and (
                 not self._is_powered_on
-                and self._last_trip_timestamp
-                and timestamp - self._last_trip_timestamp > LAST_TRIP_CACHE_SECONDS
+                or now - self._last_run_statistics_timestamp
+                < RUN_STATISTICS_CACHE_SECONDS
             )
         ):
-            try:
-                _LOGGER.debug("Requesting last trip data")
+            _LOGGER.debug("Run statistics data is up to date")
+            return data
 
-                client = self._client
-                if not self._user_id or not self._device_no:
-                    raise IndexError("Missing user id or device number")
+        try:
+            _LOGGER.debug("Requesting run statistics data")
+            res = await self._client.get_run_day_statistics()
+            days = (res.get(DATA_DATA) or {}).get("userDayRunPointResponseList") or []
 
-                res = await client.get_tracking_history_list(
-                    self._user_id, self._device_no, 1, 1
-                )
-                entries = res.get(DATA_DATA, {}).get(DATA_DATA)
+            # The server's day may differ from the local one, so use its latest
+            latest = max(days, key=lambda day: day.get("date") or "", default=None)
 
-                if not entries:
-                    _LOGGER.debug("No trip data returned")
-                else:
-                    trip = entries[0]
-                    data = {
-                        DATA_LAST_TRIP_AVG_SPEED: (
-                            round(
-                                trip.get(DATA_LAST_TRIP_MILEAGE)
-                                / trip.get(DATA_LAST_TRIP_MINUTES)
-                                * MINUTES_IN_AN_HOUR,
-                                1,
-                            )
-                            if trip.get(DATA_LAST_TRIP_MILEAGE)
-                            and trip.get(DATA_LAST_TRIP_MINUTES)
-                            else STATE_UNKNOWN
-                        ),
-                        DATA_LAST_TRIP_BEGIN_LATITUDE: str(
-                            trip.get(DATA_LAST_TRIP_BEGIN_LATITUDE, STATE_UNKNOWN)
-                        ),
-                        DATA_LAST_TRIP_BEGIN_LONGITUDE: str(
-                            trip.get(DATA_LAST_TRIP_BEGIN_LONGITUDE, STATE_UNKNOWN)
-                        ),
-                        DATA_LAST_TRIP_BEGIN_TIME: (
-                            parse_timestamp(
-                                trip.get(DATA_LAST_TRIP_BEGIN_TIME),
-                            )
-                            if trip.get(DATA_LAST_TRIP_BEGIN_TIME)
-                            else STATE_UNKNOWN
-                        ),
-                        DATA_LAST_TRIP_END_LATITUDE: str(
-                            trip.get(DATA_LAST_TRIP_END_LATITUDE, STATE_UNKNOWN)
-                        ),
-                        DATA_LAST_TRIP_END_LONGITUDE: str(
-                            trip.get(DATA_LAST_TRIP_END_LONGITUDE, STATE_UNKNOWN)
-                        ),
-                        DATA_LAST_TRIP_END_TIME: (
-                            parse_timestamp(
-                                trip.get(DATA_LAST_TRIP_END_TIME),
-                            )
-                            if trip.get(DATA_LAST_TRIP_END_TIME)
-                            else STATE_UNKNOWN
-                        ),
-                        DATA_LAST_TRIP_RIDE_DISTANCE: (
-                            round(
-                                trip.get(DATA_LAST_TRIP_MILEAGE),
-                                DISTANCE_ROUNDING_DECIMALS,
-                            )
-                            if trip.get(DATA_LAST_TRIP_MILEAGE)
-                            else STATE_UNKNOWN
-                        ),
-                        DATA_LAST_TRIP_RIDE_TIME: (
-                            int(
-                                float(trip.get(DATA_LAST_TRIP_MINUTES))
-                                * SECONDS_IN_A_MINUTE
-                            )
-                            if trip.get(DATA_LAST_TRIP_MINUTES)
-                            else STATE_UNKNOWN
-                        ),
-                    }
+            if latest:
+                data = {
+                    key: (
+                        round(float(latest[key]), DISTANCE_ROUNDING_DECIMALS)
+                        if latest.get(key) is not None
+                        else None
+                    )
+                    for key in keys
+                }
 
-                    self._last_trip_timestamp = timestamp
-            except ClientAuthError as error:
-                _LOGGER.exception(
-                    "Authentication expired or revoked, please reauthenticate"
-                )
-                raise ConfigEntryAuthFailed from error
-            except ClientResponseError as error:
-                _LOGGER.debug("Request failed: %s", error)
-            except Exception as error:
-                _LOGGER.exception(error)
-                raise UpdateFailed from error
-        else:
-            _LOGGER.debug("Last trip data is up to date")
+                # The server reports minutes
+                if data[DATA_TODAY_RIDE_TIME] is not None:
+                    data[DATA_TODAY_RIDE_TIME] = round(
+                        float(latest[DATA_TODAY_RIDE_TIME]) * SECONDS_IN_A_MINUTE
+                    )
+
+            self._last_run_statistics_timestamp = now
+        except ClientAuthError as error:
+            self._raise_request_error(error)
+        except Exception as error:
+            _LOGGER.exception(error)
 
         return data
+
+    def _calculate_speed(self, device_data: dict) -> float | None:
+        if not self._is_powered_on:
+            self._last_gps_fix = None
+            self._speed_samples.clear()
+            self._speed = 0.0
+            return self._speed
+
+        try:
+            gps_time = int(device_data.get(DATA_LAST_GPS_TIME))
+            latitude = float(device_data.get(DATA_LATITUDE))
+            longitude = float(device_data.get(DATA_LONGITUDE))
+        except (TypeError, ValueError):
+            return self._speed
+
+        previous = self._last_gps_fix
+
+        # Same fix as the last poll, nothing new to calculate
+        if previous and previous[0] == gps_time:
+            return self._speed
+
+        self._last_gps_fix = (gps_time, latitude, longitude)
+
+        if previous is None:
+            self._speed_samples.clear()
+            self._speed = None
+            return self._speed
+
+        seconds = (gps_time - previous[0]) / MILLISECONDS_IN_A_SECOND
+
+        # Stale or out of order fixes (e.g. the first one after powering on)
+        if not 0 < seconds <= SPEED_MAX_GPS_GAP_SECONDS:
+            self._speed_samples.clear()
+            self._speed = None
+            return self._speed
+
+        kmh = (
+            calculate_distance(previous[1], previous[2], latitude, longitude)
+            / seconds
+            * 3.6
+        )
+
+        if kmh <= SPEED_MAX_KMH:
+            self._speed_samples.append(kmh)
+
+        if self._speed_samples:
+            average = sum(self._speed_samples) / len(self._speed_samples)
+            self._speed = 0.0 if average < SPEED_MIN_KMH else round(average, 1)
+
+        return self._speed
 
     async def _get_last_warning_data(self) -> dict:
         if not self._config_entry.options.get(
@@ -684,16 +662,7 @@ class VmotoDataUpdateCoordinator(DataUpdateCoordinator):
                 DATA_SIGNAL_STRENGTH: calculate_percentage(
                     device_data.get(DATA_SIGNAL_STRENGTH), SIGNAL_MAX_STRENGTH
                 ),
-                # Placeholder until the speed is calculated via GPS
-                DATA_SPEED: None,
-                DATA_TODAY_DISTANCE: (
-                    round(
-                        float(device_data.get(DATA_TODAY_DISTANCE)),
-                        DISTANCE_ROUNDING_DECIMALS,
-                    )
-                    if device_data.get(DATA_TODAY_DISTANCE) is not None
-                    else None
-                ),
+                DATA_SPEED: self._calculate_speed(device_data),
             }
         except Exception as error:
             self._raise_request_error(error)

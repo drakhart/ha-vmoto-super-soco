@@ -40,6 +40,5 @@ MOCK_DEVICE = {
         "powerStatus": 0,
         "latitude": 1.0,
         "longitude": 2.0,
-        "todayCycling": 12.5,
     },
 }

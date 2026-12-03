@@ -6,6 +6,7 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from .const import (
     DEFAULT_STRING,
     DOMAIN,
+    SENSOR_DISPLAY_PRECISIONS,
     SENSORS,
 )
 from .entity import VmotoEntity
@@ -105,6 +106,10 @@ class VmotoSensor(VmotoEntity, SensorEntity):
     def native_unit_of_measurement(self):
         if self.native_value != STATE_UNAVAILABLE and self._unit is not None:
             return self._unit
+
+    @property
+    def suggested_display_precision(self):
+        return SENSOR_DISPLAY_PRECISIONS.get(self._id)
 
     @property
     def icon(self):

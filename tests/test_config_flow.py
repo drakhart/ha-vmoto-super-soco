@@ -34,9 +34,9 @@ from custom_components.super_soco_custom.const import (
     NAME,
     OPT_EMAIL,
     OPT_ENABLE_ALTITUDE_ENTITY,
-    OPT_ENABLE_LAST_TRIP_ENTITIES,
     OPT_ENABLE_LAST_WARNING_ENTITY,
     OPT_ENABLE_REVERSE_GEOCODING_ENTITY,
+    OPT_ENABLE_TODAY_STATISTICS_ENTITIES,
     OPT_UPDATE_INTERVAL,
 )
 from custom_components.super_soco_custom.errors import (
@@ -169,9 +169,9 @@ async def test_options_flow(hass):
         OPT_UPDATE_INTERVAL: 5,
         OPT_EMAIL: "",
         OPT_ENABLE_ALTITUDE_ENTITY: True,
-        OPT_ENABLE_LAST_TRIP_ENTITIES: True,
         OPT_ENABLE_LAST_WARNING_ENTITY: True,
         OPT_ENABLE_REVERSE_GEOCODING_ENTITY: False,
+        OPT_ENABLE_TODAY_STATISTICS_ENTITIES: True,
     }
 
 
