@@ -45,6 +45,12 @@ SECONDS_IN_A_MINUTE = 60
 SIGNAL_MAX_STRENGTH = 4  # It goes from 0 to 4
 SWITCH_REFRESH_SLEEP_SECONDS = 10
 
+# Vmoto sometimes answers a single request with 999 "System Error" (or a
+# gateway error) and works again right after, so these statuses are retried
+TRANSIENT_HTTP_STATUSES = (502, 503, 504, 999)
+TRANSIENT_RETRY_ATTEMPTS = 3
+TRANSIENT_RETRY_DELAY_SECONDS = 2  # Multiplied by the attempt number
+
 # Directions of travel
 DIR_ARRIVED = "arrived"
 DIR_AWAY_FROM_HOME = "away_from_home"
