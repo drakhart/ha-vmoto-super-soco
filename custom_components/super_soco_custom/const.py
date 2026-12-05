@@ -30,8 +30,10 @@ DISTANCE_ROUNDING_DECIMALS = 2
 GPS_MAX_ACCURACY = 15  # It goes from 0 to 15
 HOME_ZONE = "zone.home"
 KM_IN_A_M = 0.001
+LAST_TRIP_REFRESH_TIMEOUT_SECONDS = 600
 METERS_IN_EARTH_RADIUS = 6378160
 MILLISECONDS_IN_A_SECOND = 1000
+MINUTES_IN_AN_HOUR = 60
 POWER_OFF_DISTANCE_THRESHOLD_METERS = 16
 RUN_STATISTICS_CACHE_SECONDS = 60
 SPEED_AVERAGED_SAMPLES = 2
@@ -73,6 +75,7 @@ LOGIN_METHOD_EMAIL = "email"
 # Option keys
 OPT_EMAIL = "email"
 OPT_ENABLE_ALTITUDE_ENTITY = "enable_altitude_entity"
+OPT_ENABLE_LAST_TRIP_ENTITIES = "enable_last_trip_entities"
 OPT_ENABLE_LAST_WARNING_ENTITY = "enable_last_warning_entity"
 OPT_ENABLE_TODAY_STATISTICS_ENTITIES = "enable_today_statistics_entities"
 OPT_ENABLE_REVERSE_GEOCODING_ENTITY = "enable_reverse_geocoding_entity"
@@ -80,6 +83,7 @@ OPT_UPDATE_INTERVAL = "update_interval"
 
 # Option values
 DEFAULT_ENABLE_ALTITUDE_ENTITY = True
+DEFAULT_ENABLE_LAST_TRIP_ENTITIES = True
 DEFAULT_ENABLE_LAST_WARNING_ENTITY = True
 DEFAULT_ENABLE_TODAY_STATISTICS_ENTITIES = True
 DEFAULT_ENABLE_REVERSE_GEOCODING_ENTITY = False
@@ -104,6 +108,22 @@ DATA_ELEVATION = "elevation"
 DATA_ESTIMATED_RANGE = "endurance"
 DATA_GPS_ACCURACY = "gps"
 DATA_LAST_GPS_TIME = "lastGpsTime"
+DATA_LAST_TRIP_AVG_SPEED = "avgSpeed"
+DATA_LAST_TRIP_BEGIN_LATITUDE = "beginLatitude"
+DATA_LAST_TRIP_BEGIN_LONGITUDE = "beginLongitude"
+DATA_LAST_TRIP_BEGIN_TIME = "beginTime"
+DATA_LAST_TRIP_END_LATITUDE = "endLatitude"
+DATA_LAST_TRIP_END_LONGITUDE = "endLongitude"
+DATA_LAST_TRIP_END_TIME = "endTime"
+DATA_LAST_TRIP_BATTERY_USED = "batteryUsed"
+DATA_LAST_TRIP_BEGIN_POWER = "beginPower"
+DATA_LAST_TRIP_END_POWER = "endPower"
+DATA_LAST_TRIP_ID = "pointId"
+DATA_LAST_TRIP_MAX_SPEED = "maxSpeed"
+DATA_LAST_TRIP_MILEAGE = "mileage"
+DATA_LAST_TRIP_MINUTES = "minutes"
+DATA_LAST_TRIP_RIDE_DISTANCE = "rideDistance"
+DATA_LAST_TRIP_RIDE_TIME = "rideTime"
 DATA_LAST_WARNING_MESSAGE = "lastWarningMessage"
 DATA_LAST_WARNING_TIME = "lastWarningTime"
 DATA_LAST_WARNING_TITLE = "lastWarningTitle"
@@ -130,11 +150,13 @@ DATA_REVERSE_GEOCODING_STATE_DISTRICT = "state_district"
 DATA_REVERSE_GEOCODING_VILLAGE = "village"
 DATA_SIGNAL_STRENGTH = "gsm"
 DATA_SPEED = "speed"
+DATA_START_TIME = "startTime"
+DATA_STOP_TIME = "stopTime"
 DATA_TITLE = "title"
-DATA_TODAY_AVG_SPEED = "avgSpeed"
-DATA_TODAY_DISTANCE = "allMileage"
-DATA_TODAY_MAX_SPEED = "maxSpeed"
-DATA_TODAY_RIDE_TIME = "allMinutes"
+DATA_TODAY_AVG_SPEED = "todayAvgSpeed"
+DATA_TODAY_DISTANCE = "todayDistance"
+DATA_TODAY_MAX_SPEED = "todayMaxSpeed"
+DATA_TODAY_RIDE_TIME = "todayRideTime"
 DATA_USER_ID = "userId"
 DATA_VEHICLE_IMAGE_URL = "vehicleImg"
 DATA_VIN = "carFrameNumber"
@@ -145,6 +167,14 @@ ERROR_BIND_FAILED = "bind_failed"
 ERROR_CANNOT_CONNECT = "cannot_connect"
 ERROR_LOGIN_CODE_FAILED = "login_code_failed"
 ERROR_UNKNOWN = "unknown"
+
+# Today statistics response keys, by data key
+RUN_STATISTICS_SOURCE_KEYS = {
+    DATA_TODAY_AVG_SPEED: "avgSpeed",
+    DATA_TODAY_DISTANCE: "allMileage",
+    DATA_TODAY_MAX_SPEED: "maxSpeed",
+    DATA_TODAY_RIDE_TIME: "allMinutes",
+}
 
 # Entities
 DEVICE_TRACKERS = [
@@ -257,6 +287,45 @@ SENSORS = [
         None,
     ),
     (
+        "last_trip_average_speed",
+        DATA_LAST_TRIP_AVG_SPEED,
+        UnitOfSpeed.KILOMETERS_PER_HOUR,
+        "mdi:speedometer",
+        SensorDeviceClass.SPEED,
+        SensorStateClass.MEASUREMENT,
+        {
+            "max_speed": DATA_LAST_TRIP_MAX_SPEED,
+        },
+    ),
+    (
+        "last_trip_distance",
+        DATA_LAST_TRIP_RIDE_DISTANCE,
+        UnitOfLength.KILOMETERS,
+        "mdi:map-marker-distance",
+        SensorDeviceClass.DISTANCE,
+        SensorStateClass.MEASUREMENT,
+        {
+            "battery_used": DATA_LAST_TRIP_BATTERY_USED,
+            "begin_latitude": DATA_LAST_TRIP_BEGIN_LATITUDE,
+            "begin_longitude": DATA_LAST_TRIP_BEGIN_LONGITUDE,
+            "end_latitude": DATA_LAST_TRIP_END_LATITUDE,
+            "end_longitude": DATA_LAST_TRIP_END_LONGITUDE,
+        },
+    ),
+    (
+        "last_trip_ride_time",
+        DATA_LAST_TRIP_RIDE_TIME,
+        UnitOfTime.SECONDS,
+        "mdi:timer",
+        SensorDeviceClass.DURATION,
+        SensorStateClass.MEASUREMENT,
+        {
+            "battery_used": DATA_LAST_TRIP_BATTERY_USED,
+            "begin_time": DATA_LAST_TRIP_BEGIN_TIME,
+            "end_time": DATA_LAST_TRIP_END_TIME,
+        },
+    ),
+    (
         "last_warning",
         DATA_LAST_WARNING_TIME,
         None,
@@ -313,7 +382,9 @@ SENSORS = [
         "mdi:speedometer",
         SensorDeviceClass.SPEED,
         SensorStateClass.MEASUREMENT,
-        None,
+        {
+            "max_speed": DATA_TODAY_MAX_SPEED,
+        },
     ),
     (
         "today_distance",
@@ -322,15 +393,6 @@ SENSORS = [
         "mdi:map-marker-distance",
         SensorDeviceClass.DISTANCE,
         SensorStateClass.TOTAL_INCREASING,
-        None,
-    ),
-    (
-        "today_max_speed",
-        DATA_TODAY_MAX_SPEED,
-        UnitOfSpeed.KILOMETERS_PER_HOUR,
-        "mdi:speedometer",
-        SensorDeviceClass.SPEED,
-        SensorStateClass.MEASUREMENT,
         None,
     ),
     (
@@ -371,11 +433,13 @@ SENSOR_DISPLAY_PRECISIONS = {
     "ecu_battery": 0,
     "estimated_range": 0,
     "gps_accuracy": 0,
+    "last_trip_average_speed": 1,
+    "last_trip_distance": 1,
+    "last_trip_ride_time": 0,
     "signal_strength": 0,
     "speed": 1,
     "today_average_speed": 1,
     "today_distance": 1,
-    "today_max_speed": 1,
     "today_ride_time": 0,
 }
 

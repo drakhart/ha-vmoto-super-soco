@@ -98,6 +98,48 @@
             "last_gps_time": {
                 "name": "Last GPS Time"
             },
+            "last_trip_average_speed": {
+                "name": "Last Trip Average Speed",
+                "state_attributes": {
+                    "max_speed": {
+                        "name": "Max Speed"
+                    }
+                }
+            },
+            "last_trip_distance": {
+                "name": "Last Trip Distance",
+                "state_attributes": {
+                    "battery_used": {
+                        "name": "Battery Used (%)"
+                    },
+                    "begin_latitude": {
+                        "name": "Starting Latitude"
+                    },
+                    "begin_longitude": {
+                        "name": "Starting Longitude"
+                    },
+                    "end_latitude": {
+                        "name": "Finishing Latitude"
+                    },
+                    "end_longitude": {
+                        "name": "Finishing Longitude"
+                    }
+                }
+            },
+            "last_trip_ride_time": {
+                "name": "Last Trip Ride Time",
+                "state_attributes": {
+                    "battery_used": {
+                        "name": "Battery Used (%)"
+                    },
+                    "begin_time": {
+                        "name": "Starting Time"
+                    },
+                    "end_time": {
+                        "name": "Finishing Time"
+                    }
+                }
+            },
             "last_warning": {
                 "name": "Last Warning",
                 "state_attributes": {
@@ -151,13 +193,15 @@
                 "name": "Speed"
             },
             "today_average_speed": {
-                "name": "Today's Average Speed"
+                "name": "Today's Average Speed",
+                "state_attributes": {
+                    "max_speed": {
+                        "name": "Max Speed"
+                    }
+                }
             },
             "today_distance": {
                 "name": "Today's Distance"
-            },
-            "today_max_speed": {
-                "name": "Today's Max Speed"
             },
             "today_ride_time": {
                 "name": "Today's Ride Time"
@@ -203,6 +247,7 @@
                 "data": {
                     "email": "Email",
                     "enable_altitude_entity": "Enable altitude entity",
+                    "enable_last_trip_entities": "Enable last trip entities",
                     "enable_last_warning_entity": "Enable last warning entity",
                     "enable_reverse_geocoding_entity": "Enable reverse geocoding entity",
                     "enable_today_statistics_entities": "Enable today's statistics entities",
@@ -211,9 +256,10 @@
                 "data_description": {
                     "email": "Email for Open Street Maps API; only used if reverse geocoding is enabled (please read {nominatim_url} to know more)",
                     "enable_altitude_entity": "Downloads additional data from Open Topo Data using the Mapzen dataset",
+                    "enable_last_trip_entities": "Downloads additional data from Vmoto; only available if native history is enabled; will be updated after each ride",
                     "enable_last_warning_entity": "Downloads additional data from Vmoto",
                     "enable_reverse_geocoding_entity": "Downloads additional data from Open Street Maps",
-                    "enable_today_statistics_entities": "Downloads additional data from Vmoto (today's distance, average speed, max speed and ride time); may require native tracking history to be enabled",
+                    "enable_today_statistics_entities": "Downloads additional data from Vmoto; may require native tracking history to be enabled",
                     "update_interval": "Only when the vehicle is powered off; when it's on the interval will be 5 seconds"
                 }
             }

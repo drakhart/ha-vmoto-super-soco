@@ -27,6 +27,7 @@ from .const import (
     CONF_TOKEN,
     CONFIG_FLOW_VERSION,
     DEFAULT_ENABLE_ALTITUDE_ENTITY,
+    DEFAULT_ENABLE_LAST_TRIP_ENTITIES,
     DEFAULT_ENABLE_LAST_WARNING_ENTITY,
     DEFAULT_ENABLE_TODAY_STATISTICS_ENTITIES,
     DEFAULT_ENABLE_REVERSE_GEOCODING_ENTITY,
@@ -44,6 +45,7 @@ from .const import (
     NAME,
     OPT_EMAIL,
     OPT_ENABLE_ALTITUDE_ENTITY,
+    OPT_ENABLE_LAST_TRIP_ENTITIES,
     OPT_ENABLE_LAST_WARNING_ENTITY,
     OPT_ENABLE_TODAY_STATISTICS_ENTITIES,
     OPT_ENABLE_REVERSE_GEOCODING_ENTITY,
@@ -441,6 +443,13 @@ class VmotoOptionsFlowHandler(config_entries.OptionsFlow):
                             default=self.options.get(
                                 OPT_ENABLE_LAST_WARNING_ENTITY,
                                 DEFAULT_ENABLE_LAST_WARNING_ENTITY,
+                            ),
+                        ): selector.selector({"boolean": {}}),
+                        vol.Required(
+                            OPT_ENABLE_LAST_TRIP_ENTITIES,
+                            default=self.options.get(
+                                OPT_ENABLE_LAST_TRIP_ENTITIES,
+                                DEFAULT_ENABLE_LAST_TRIP_ENTITIES,
                             ),
                         ): selector.selector({"boolean": {}}),
                         vol.Required(

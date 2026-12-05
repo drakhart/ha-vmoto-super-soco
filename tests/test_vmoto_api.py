@@ -163,6 +163,13 @@ async def test_phone_api_endpoints(hass, aioclient_mock):
     aioclient_mock.post(f"{BASE_URL}/index/loginByCode", json=res_mock)
     assert await api.login(MOCK_VMOTO_CONFIG[CONF_LOGIN_CODE]) == res_mock
 
+    res_mock = json.loads(load_fixture("vmoto_tracking_history_list.json"))
+    aioclient_mock.post(f"{BASE_URL}/runTrail/list", json=res_mock)
+    assert (
+        await api.get_tracking_history_list(MOCK_USER_ID, MOCK_DEVICE_NO, 1, 1)
+        == res_mock
+    )
+
     res_mock = json.loads(load_fixture("vmoto_run_day_statistics.json"))
     aioclient_mock.post(f"{BASE_URL}/runStatistics/userRunDayStatistics", json=res_mock)
     assert await api.get_run_day_statistics() == res_mock
@@ -224,6 +231,22 @@ async def test_get_bind_list():
     assert (await api.get_bind_list())["data"] == []
     assert session.calls[0]["url"] == f"{BASE_URL}/userBind/bindList"
     assert session.calls[0]["json"] == {}
+
+
+@pytest.mark.asyncio
+async def test_tracking_history_sends_time_range():
+    session = RecordingSession([{"status": 200, "data": {"data": []}}])
+    api = make_email_api(session, MOCK_API_TOKEN)
+
+    await api.get_tracking_history_list(1, "IMEI", 1, 1)
+    body = session.calls[0]["json"]
+    assert body["endTime"] - body["startTime"] == 31 * 24 * 3600 * 1000
+
+    session = RecordingSession([{"status": 200, "data": {"data": []}}])
+    api = make_email_api(session, MOCK_API_TOKEN)
+    await api.get_tracking_history_list(1, "IMEI", 1, 1, 1000, 2000)
+    assert session.calls[0]["json"]["startTime"] == 1000
+    assert session.calls[0]["json"]["endTime"] == 2000
 
 
 @pytest.mark.asyncio

@@ -83,6 +83,16 @@ def bypass_vmoto_get_login_code_fixture():
         yield
 
 
+@pytest.fixture(name="bypass_vmoto_get_tracking_history_list")
+def bypass_vmoto_get_tracking_history_list_fixture():
+    """Skip calls to get tracking history list from Vmoto API."""
+    with patch(
+        "custom_components.super_soco_custom.VmotoAPI.get_tracking_history_list",
+        return_value=json.loads(load_fixture("vmoto_tracking_history_list.json")),
+    ):
+        yield
+
+
 @pytest.fixture(name="bypass_vmoto_get_run_day_statistics")
 def bypass_vmoto_get_run_day_statistics_fixture():
     """Skip calls to get run day statistics from Vmoto API."""

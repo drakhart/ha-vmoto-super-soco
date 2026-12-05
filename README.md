@@ -58,7 +58,8 @@ The options menu also lets you **unbind the vehicle** from your account. Doing s
 - Current GPS accuracy\*
 - Last GPS fix time
 - Last warning time\* with title and content
-- Today's distance, average speed, max speed and ride time (as per Vmoto's server day; may require native tracking history to be enabled)
+- Last trip distance\*, average speed\*, and ride time\* (requires native tracking history to be enabled; updated after each ride)
+- Today's distance, average speed\*, and ride time (may require native tracking history to be enabled)
 - Image URL for the vehicle
 - Vehicle IMEI
 - Vehicle VIN (frame number)
