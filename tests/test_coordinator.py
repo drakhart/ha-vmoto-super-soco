@@ -68,6 +68,7 @@ from custom_components.super_soco_custom.const import (
     OPT_ENABLE_REVERSE_GEOCODING_ENTITY,
     OPT_ENABLE_TODAY_STATISTICS_ENTITIES,
     POWER_ON_UPDATE_SECONDS,
+    TRANSIENT_RETRY_ATTEMPTS,
 )
 from custom_components.super_soco_custom.coordinator import (
     VmotoDataUpdateCoordinator,
@@ -1420,3 +1421,102 @@ async def test_last_trip_gives_up_when_no_new_trip_shows_up(hass):
 
     assert not coord._is_last_trip_refresh_pending
     assert client.get_tracking_history_list.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_get_device_data_retries_transient_error(
+    hass, monkeypatch, make_client_response_error
+):
+    """A transient 999 should be retried and the next successful answer used."""
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+
+    async def noop(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("custom_components.super_soco_custom.coordinator.sleep", noop)
+
+    client = create_autospec(VmotoAPI, instance=True)
+    client.get_device = AsyncMock(
+        side_effect=[
+            make_client_response_error(status=999),
+            json.loads(load_fixture("vmoto_device.json")),
+        ]
+    )
+
+    coord = VmotoDataUpdateCoordinator(hass, entry, client, osm, otd)
+
+    res = await coord._get_device_data()
+
+    assert client.get_device.await_count == 2
+    assert DATA_BATTERY in res
+
+
+@pytest.mark.asyncio
+async def test_get_device_data_transient_error_keeps_last_data(
+    hass, monkeypatch, make_client_response_error
+):
+    """A 999 on every attempt should fall back to the last known device data."""
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+
+    async def noop(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("custom_components.super_soco_custom.coordinator.sleep", noop)
+
+    client = create_autospec(VmotoAPI, instance=True)
+    client.get_device = AsyncMock(side_effect=make_client_response_error(status=999))
+
+    coord = VmotoDataUpdateCoordinator(hass, entry, client, osm, otd)
+    coord._last_data = {
+        DATA_BATTERY: 80,
+        DATA_LATITUDE: 1.0,
+        DATA_LONGITUDE: 2.0,
+        DATA_VIN: "not device data",
+    }
+
+    res = await coord._get_device_data()
+
+    assert client.get_device.await_count == TRANSIENT_RETRY_ATTEMPTS
+    assert res == {DATA_BATTERY: 80, DATA_LATITUDE: 1.0, DATA_LONGITUDE: 2.0}
+
+
+@pytest.mark.asyncio
+async def test_get_device_data_transient_error_without_last_data_raises(
+    hass, monkeypatch, make_client_response_error
+):
+    """A 999 on every attempt without previous data should raise UpdateFailed."""
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+
+    async def noop(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("custom_components.super_soco_custom.coordinator.sleep", noop)
+
+    client = create_autospec(VmotoAPI, instance=True)
+    client.get_device = AsyncMock(side_effect=make_client_response_error(status=999))
+
+    coord = VmotoDataUpdateCoordinator(hass, entry, client, osm, otd)
+
+    with pytest.raises(UpdateFailed):
+        await coord._get_device_data()
+
+    assert client.get_device.await_count == TRANSIENT_RETRY_ATTEMPTS
+
+
+@pytest.mark.asyncio
+async def test_get_device_data_non_transient_error_is_not_retried(
+    hass, make_client_response_error
+):
+    """A non-transient error (500) should fail right away, without retrying."""
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+
+    client = create_autospec(VmotoAPI, instance=True)
+    client.get_device = AsyncMock(side_effect=make_client_response_error(status=500))
+
+    coord = VmotoDataUpdateCoordinator(hass, entry, client, osm, otd)
+    coord._last_data = {DATA_BATTERY: 80}
+
+    with pytest.raises(UpdateFailed):
+        await coord._get_device_data()
+
+    assert client.get_device.await_count == 1
