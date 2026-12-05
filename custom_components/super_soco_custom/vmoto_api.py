@@ -3,7 +3,7 @@ import logging
 import time
 
 import aiohttp
-from asyncio import timeout
+from asyncio import sleep, timeout
 
 __title__ = "vmoto_api"
 __version__ = "0.0.2"
@@ -26,6 +26,11 @@ TOKEN_KEY = "token"
 # range. The integration only reads the latest trip, so a 31-day window is
 # enough.
 TRACKING_HISTORY_DEFAULT_RANGE_MS = 31 * 24 * 3600 * 1000
+# Vmoto sometimes answers a single request with 999 "System Error" (or a
+# gateway error) and works again right after, so read requests retry these
+TRANSIENT_RETRY_ATTEMPTS = 3
+TRANSIENT_RETRY_DELAY_SECONDS = 2  # Multiplied by the attempt number
+TRANSIENT_STATUSES = (502, 503, 504, 999)
 USER_AGENT = "Dart/3.13 (dart:io)"
 
 
@@ -60,7 +65,35 @@ class VmotoAPI:
         self._email = email
         self._token: str | None = str(token).strip() if token else None
 
-    async def _api_wrapper(self, url: str, headers: dict, data: dict) -> dict:
+    async def _api_wrapper(
+        self, url: str, headers: dict, data: dict, retry: bool = False
+    ) -> dict:
+        """Send a request, retrying transient errors when it is safe to repeat.
+
+        Only read requests pass retry=True: actions such as switch_power (a
+        toggle) must never be sent twice.
+        """
+        attempts = TRANSIENT_RETRY_ATTEMPTS if retry else 1
+
+        for attempt in range(1, attempts):
+            try:
+                return await self._api_call(url, headers, data)
+            except aiohttp.ClientResponseError as error:
+                if error.status not in TRANSIENT_STATUSES:
+                    raise
+
+                _LOGGER.debug(
+                    "Vmoto %s returned transient status %s, retrying (%i/%i)",
+                    url,
+                    error.status,
+                    attempt + 1,
+                    attempts,
+                )
+                await sleep(TRANSIENT_RETRY_DELAY_SECONDS * attempt)
+
+        return await self._api_call(url, headers, data)
+
+    async def _api_call(self, url: str, headers: dict, data: dict) -> dict:
         async with timeout(TIMEOUT):
             res = await self._session.post(url, headers=headers, json=data)
             res.raise_for_status()
@@ -138,7 +171,7 @@ class VmotoAPI:
         url = f"{BASE_URL}/userBind/bindList"
         headers = self._get_headers(True)
 
-        return await self._api_wrapper(url, headers, {})
+        return await self._api_wrapper(url, headers, {}, retry=True)
 
     async def email_login(self, login_code: str) -> dict:
         url = f"{BASE_URL}/index/emailLoginByCode"
@@ -205,25 +238,25 @@ class VmotoAPI:
             "endTime": end_time_ms,
         }
 
-        return await self._api_wrapper(url, headers, data)
+        return await self._api_wrapper(url, headers, data, retry=True)
 
     async def get_run_day_statistics(self) -> dict:
         url = f"{BASE_URL}/runStatistics/userRunDayStatistics"
         headers = self._get_headers(True)
 
-        return await self._api_wrapper(url, headers, {})
+        return await self._api_wrapper(url, headers, {}, retry=True)
 
     async def get_device(self) -> dict:
         url = f"{BASE_URL}/user/indexRealTime"
         headers = self._get_headers(True)
 
-        return await self._api_wrapper(url, headers, {})
+        return await self._api_wrapper(url, headers, {}, retry=True)
 
     async def get_user(self) -> dict:
         url = f"{BASE_URL}/user/newindex"
         headers = self._get_headers(True)
 
-        return await self._api_wrapper(url, headers, {})
+        return await self._api_wrapper(url, headers, {}, retry=True)
 
     async def get_warning_list(
         self, user_id: int, page_num: int = 1, page_size: int = 20
@@ -236,7 +269,7 @@ class VmotoAPI:
             "pageSize": page_size,
         }
 
-        return await self._api_wrapper(url, headers, data)
+        return await self._api_wrapper(url, headers, data, retry=True)
 
     async def login(self, login_code: str) -> dict:
         if self._email is not None:
