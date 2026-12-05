@@ -2,7 +2,6 @@ import logging
 import time
 from asyncio import gather, sleep
 from collections import deque
-from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from typing import NoReturn
 
@@ -118,9 +117,6 @@ from .const import (
     SPEED_MAX_KMH,
     SPEED_MIN_KMH,
     SWITCH_REFRESH_SLEEP_SECONDS,
-    TRANSIENT_HTTP_STATUSES,
-    TRANSIENT_RETRY_ATTEMPTS,
-    TRANSIENT_RETRY_DELAY_SECONDS,
 )
 from .helpers import (
     calculate_course,
@@ -134,22 +130,6 @@ from .open_topo_data_api import OpenTopoDataAPI
 from .vmoto_api import ClientAuthError, VmotoAPI
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
-
-# Keys returned by _get_device_data, reused when a transient error hides them
-DEVICE_DATA_KEYS = (
-    DATA_BATTERY,
-    DATA_ECU_BATTERY,
-    DATA_ESTIMATED_RANGE,
-    DATA_GPS_ACCURACY,
-    DATA_LAST_GPS_TIME,
-    DATA_LATITUDE,
-    DATA_LONGITUDE,
-    DATA_NATIVE_PUSH_NOTIFICATIONS,
-    DATA_NATIVE_TRACKING_HISTORY,
-    DATA_POWER_SWITCH,
-    DATA_SIGNAL_STRENGTH,
-    DATA_SPEED,
-)
 
 
 class VmotoDataUpdateCoordinator(DataUpdateCoordinator):
@@ -848,9 +828,7 @@ class VmotoDataUpdateCoordinator(DataUpdateCoordinator):
         try:
             _LOGGER.debug("Requesting user data")
 
-            user_data = (await self._request_with_retry(self._client.get_user)).get(
-                DATA_DATA
-            )
+            user_data = (await self._client.get_user()).get(DATA_DATA)
 
             if not user_data:
                 raise UpdateFailed("Missing user data")
@@ -877,9 +855,7 @@ class VmotoDataUpdateCoordinator(DataUpdateCoordinator):
         try:
             _LOGGER.debug("Requesting device data")
 
-            device_data = (
-                await self._request_with_retry(self._client.get_device)
-            ).get(DATA_DATA)
+            device_data = (await self._client.get_device()).get(DATA_DATA)
 
             if not device_data:
                 raise UpdateFailed("Missing device data")
@@ -911,45 +887,8 @@ class VmotoDataUpdateCoordinator(DataUpdateCoordinator):
                 ),
                 DATA_SPEED: self._calculate_speed(device_data),
             }
-        except ClientResponseError as error:
-            # Keep the entities available through a transient error, as long
-            # as there is device data from a previous update to fall back on
-            if error.status in TRANSIENT_HTTP_STATUSES and self._last_data:
-                _LOGGER.warning(
-                    "Vmoto kept returning status %s, keeping the last known "
-                    "device data until the next update",
-                    error.status,
-                )
-                return {
-                    key: self._last_data[key]
-                    for key in DEVICE_DATA_KEYS
-                    if key in self._last_data
-                }
-
-            self._raise_request_error(error)
         except Exception as error:
             self._raise_request_error(error)
-
-    async def _request_with_retry(
-        self, request: Callable[[], Awaitable[dict]]
-    ) -> dict:
-        """Run a Vmoto request, retrying the transient errors it sometimes returns."""
-        for attempt in range(1, TRANSIENT_RETRY_ATTEMPTS):
-            try:
-                return await request()
-            except ClientResponseError as error:
-                if error.status not in TRANSIENT_HTTP_STATUSES:
-                    raise
-
-                _LOGGER.debug(
-                    "Vmoto returned transient status %s, retrying (attempt %i/%i)",
-                    error.status,
-                    attempt + 1,
-                    TRANSIENT_RETRY_ATTEMPTS,
-                )
-                await sleep(TRANSIENT_RETRY_DELAY_SECONDS * attempt)
-
-        return await request()
 
     def _raise_request_error(self, error: Exception) -> NoReturn:
         if isinstance(error, ClientAuthError):
