@@ -1,7 +1,7 @@
 """Tests for the Vmoto API client."""
 
 import json
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import aiohttp
 import pytest
@@ -15,6 +15,7 @@ from custom_components.super_soco_custom.const import (
 )
 from custom_components.super_soco_custom.vmoto_api import (
     BASE_URL,
+    TRANSIENT_RETRY_ATTEMPTS,
     ClientAuthError,
     VmotoAPI,
 )
@@ -293,3 +294,64 @@ async def test_non_numeric_status_is_reported_as_500():
         await api.set_user_privacy(1, True, True)
 
     assert err.value.status == 500
+
+
+# Transient errors
+
+
+@pytest.fixture(name="no_retry_delay")
+def no_retry_delay_fixture(monkeypatch):
+    """Skip the delay between retries."""
+    monkeypatch.setattr(
+        "custom_components.super_soco_custom.vmoto_api.sleep", AsyncMock()
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("no_retry_delay")
+async def test_read_request_retries_transient_error():
+    session = RecordingSession([{"status": 999}, MOCK_NEW_INDEX])
+    api = make_email_api(session, MOCK_API_TOKEN)
+
+    assert await api.get_user() == MOCK_NEW_INDEX
+    assert len(session.calls) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("no_retry_delay")
+async def test_read_request_raises_once_retries_are_exhausted():
+    session = RecordingSession([{"status": 999}] * TRANSIENT_RETRY_ATTEMPTS)
+    api = make_email_api(session, MOCK_API_TOKEN)
+
+    with pytest.raises(aiohttp.ClientResponseError) as err:
+        await api.get_device()
+
+    assert err.value.status == 999
+    assert len(session.calls) == TRANSIENT_RETRY_ATTEMPTS
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("no_retry_delay")
+async def test_read_request_does_not_retry_other_errors():
+    session = RecordingSession([{"status": 500}])
+    api = make_email_api(session, MOCK_API_TOKEN)
+
+    with pytest.raises(aiohttp.ClientResponseError) as err:
+        await api.get_device()
+
+    assert err.value.status == 500
+    assert len(session.calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("no_retry_delay")
+async def test_switch_power_is_never_retried():
+    """Power is a toggle, so a retry could switch the vehicle back."""
+    session = RecordingSession([{"status": 999}])
+    api = make_email_api(session, MOCK_API_TOKEN)
+
+    with pytest.raises(aiohttp.ClientResponseError) as err:
+        await api.switch_power(MOCK_DEVICE_NO)
+
+    assert err.value.status == 999
+    assert len(session.calls) == 1
